@@ -37,6 +37,17 @@ def test_codex_harness_is_used(tmp_path):
     )
 
 
+def test_dsh_harness_is_not_renamed(tmp_path):
+    path = message_file(tmp_path, "feat: add a file\n")
+    assert main(
+        [str(path)],
+        env={"DSH_SHELL": "1", "AGENT_MODEL": "deepseek-flash"},
+    ) == 0
+    assert path.read_text(encoding="utf-8") == (
+        "feat: add a file\n\nAssisted-by: DSH:deepseek-flash\n"
+    )
+
+
 def test_missing_agent_model_adds_harness_only(tmp_path):
     path = message_file(tmp_path, "feat: add a file\n")
     assert main([str(path)], env={"OPENCODE": "1"}) == 0

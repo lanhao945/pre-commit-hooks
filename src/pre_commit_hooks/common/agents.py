@@ -85,7 +85,7 @@ MARKERS: tuple[Marker, ...] = (
     Marker("Pi", "PI_SESSION_ID", MatchKind.NON_EMPTY),
     # OpenClaw
     Marker("OpenClaw", "OPENCLAW_SHELL", MatchKind.EQUALS, "exec"),
-    # DeepSeek Harness
+    # DSH
     Marker("DSH", "DSH_SHELL", MatchKind.TRUTHY),
 )
 
@@ -102,18 +102,12 @@ def detect_agents(env: Mapping[str, str]) -> list[DetectedAgent]:
     ]
 
 
-_TRAILER_HARNESS_NAMES = {
-    "DSH": "DeepSeek Harness",
-}
-
-
 def primary_harness_name(env: Mapping[str, str]) -> str | None:
-    """Return the harness name used in Assisted-by for the current shell."""
+    """Return the detected harness name used in Assisted-by for the shell."""
     detected = detect_agents(env)
     if not detected:
         return None
-    name = detected[0].name
-    return _TRAILER_HARNESS_NAMES.get(name, name)
+    return detected[0].name
 
 
 def is_opencode_agent(env: Mapping[str, str]) -> bool:

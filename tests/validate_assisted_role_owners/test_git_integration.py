@@ -44,13 +44,14 @@ def run_git(repo, *args, env, check=True):
     )
 
 
-def install_hook(repo, hook_type, module):
+def install_hook(repo, hook_type, *modules):
+    lines = ["#!/bin/sh"]
+    for module in modules:
+        lines.append(
+            f"{shlex.quote(sys.executable)} -m {module} \"$1\" || exit $?"
+        )
     hook = repo / ".git" / "hooks" / hook_type
-    hook.write_text(
-        "#!/bin/sh\n"
-        f"exec {shlex.quote(sys.executable)} -m {module} \"$1\"\n",
-        encoding="utf-8",
-    )
+    hook.write_text("\n".join(lines) + "\n", encoding="utf-8")
     hook.chmod(0o755)
 
 
@@ -62,7 +63,7 @@ def write_owners(repo, text):
 
 def init_repo(
     tmp_path,
-    owners="/src/ @build\n",
+    owners="/src/ @opencode/build\n",
     *,
     role_injector=False,
 ):
@@ -76,7 +77,12 @@ def init_repo(
     if owners is not None:
         write_owners(repo, owners)
     if role_injector:
-        install_hook(repo, "prepare-commit-msg", "pre_commit_hooks.opencode_assisted_role")
+        install_hook(
+            repo,
+            "prepare-commit-msg",
+            "pre_commit_hooks.add_assisted_by",
+            "pre_commit_hooks.opencode_assisted_role",
+        )
     install_hook(
         repo,
         "commit-msg",
@@ -110,26 +116,52 @@ def head_message(repo, env):
     return run_git(repo, "log", "-1", "--format=%B", env=env).stdout.strip()
 
 
-def test_allowed_file_with_trailer_passes(tmp_path):
+def identity_trailers(role, harness="OpenCode:deepseek-flash"):
+    return (
+        "--trailer",
+        f"Assisted-by: {harness}",
+        "--trailer",
+        f"Assisted-Role: {role}",
+    )
+
+
+def test_allowed_file_with_trailers_passes(tmp_path):
     repo, env = init_repo(tmp_path)
     make_change(repo, "src/a.py")
-    result = commit(repo, env, "-m", "feat: add a", "--trailer", "Assisted-Role: build")
+    result = commit(
+        repo,
+        env,
+        "-m",
+        "feat: add a",
+        *identity_trailers("build"),
+    )
     assert result.returncode == 0, result.stderr
-    assert head_message(repo, env).endswith("Assisted-Role: build")
+    message = head_message(repo, env)
+    assert "Assisted-by: OpenCode:deepseek-flash" in message
+    assert "Assisted-Role: build" in message
 
 
 def test_disallowed_file_is_blocked(tmp_path):
-    repo, env = init_repo(tmp_path, "/docs/ @explore\n")
+    repo, env = init_repo(tmp_path, "/docs/ @opencode/explore\n")
     make_change(repo, "src/a.py")
     head_before = run_git(repo, "rev-parse", "HEAD", env=env).stdout.strip()
-    result = commit(repo, env, "-m", "feat: add a", "--trailer", "Assisted-Role: explore")
+    result = commit(
+        repo,
+        env,
+        "-m",
+        "feat: add a",
+        *identity_trailers("explore"),
+    )
     assert result.returncode != 0
-    assert 'file "src/a.py" is not allowed for agent "explore"' in result.stderr
+    assert (
+        'file "src/a.py" is not allowed for agent "@opencode/explore"'
+        in result.stderr
+    )
     assert run_git(repo, "rev-parse", "HEAD", env=env).stdout.strip() == head_before
 
 
 def test_no_assisted_role_passes(tmp_path):
-    repo, env = init_repo(tmp_path, "/docs/ @explore\n")
+    repo, env = init_repo(tmp_path, "/docs/ @opencode/explore\n")
     make_change(repo, "src/a.py")
     result = commit(repo, env, "-m", "feat: add a")
     assert result.returncode == 0, result.stderr
@@ -139,51 +171,94 @@ def test_no_assisted_role_passes(tmp_path):
 def test_missing_codeowners_passes(tmp_path):
     repo, env = init_repo(tmp_path, owners=None)
     make_change(repo, "src/a.py")
-    result = commit(repo, env, "-m", "feat: add a", "--trailer", "Assisted-Role: build")
+    result = commit(
+        repo,
+        env,
+        "-m",
+        "feat: add a",
+        *identity_trailers("build"),
+    )
     assert result.returncode == 0, result.stderr
 
 
 def test_unknown_agent_is_blocked(tmp_path):
-    repo, env = init_repo(tmp_path, "/src/ @build\n")
+    repo, env = init_repo(tmp_path, "/src/ @opencode/build\n")
     make_change(repo, "src/a.py")
-    result = commit(repo, env, "-m", "feat: add a", "--trailer", "Assisted-Role: reviewer")
+    result = commit(
+        repo,
+        env,
+        "-m",
+        "feat: add a",
+        *identity_trailers("reviewer"),
+    )
     assert result.returncode != 0
-    assert "unauthorized agent: reviewer" in result.stderr
+    assert "unauthorized agent: @opencode/reviewer" in result.stderr
+
+
+def test_missing_harness_is_blocked(tmp_path):
+    repo, env = init_repo(tmp_path, "/src/ @opencode/build\n")
+    make_change(repo, "src/a.py")
+    result = commit(
+        repo,
+        env,
+        "-m",
+        "feat: add a",
+        "--trailer",
+        "Assisted-Role: build",
+    )
+    assert result.returncode != 0
+    assert "missing harness in Assisted-by trailer" in result.stderr
 
 
 def test_last_matching_rule_controls_subpath(tmp_path):
     repo, env = init_repo(
         tmp_path,
-        "/src/ @build\n/src/secret/ @reviewer\n",
+        "/src/ @opencode/build\n/src/secret/ @opencode/reviewer\n",
     )
     make_change(repo, "src/secret/a.py")
-    result = commit(repo, env, "-m", "feat: add a", "--trailer", "Assisted-Role: build")
+    result = commit(
+        repo,
+        env,
+        "-m",
+        "feat: add a",
+        *identity_trailers("build"),
+    )
     assert result.returncode != 0
-    assert 'file "src/secret/a.py" is not allowed for agent "build"' in result.stderr
+    assert (
+        'file "src/secret/a.py" is not allowed for agent "@opencode/build"'
+        in result.stderr
+    )
 
 
 def test_role_injected_by_prepare_hook_is_checked(tmp_path):
     repo, env = init_repo(
         tmp_path,
-        "/src/ @build\n/docs/ @explore\n",
+        "/src/ @opencode/build\n/docs/ @opencode/explore\n",
         role_injector=True,
     )
     make_change(repo, "src/a.py")
     build_env = {
         **env,
         "OPENCODE": "1",
+        "AGENT_MODEL": "deepseek-flash",
         "OPENCODE_AGENT": "build",
     }
     result = commit(repo, build_env, "-m", "feat: add a")
     assert result.returncode == 0, result.stderr
-    assert head_message(repo, env).endswith("Assisted-Role: build")
+    message = head_message(repo, env)
+    assert "Assisted-by: OpenCode:deepseek-flash" in message
+    assert "Assisted-Role: build" in message
 
     make_change(repo, "src/b.py")
     explore_env = {
         **env,
         "OPENCODE": "1",
+        "AGENT_MODEL": "deepseek-flash",
         "OPENCODE_AGENT": "explore",
     }
     result = commit(repo, explore_env, "-m", "feat: add b")
     assert result.returncode != 0
-    assert 'file "src/b.py" is not allowed for agent "explore"' in result.stderr
+    assert (
+        'file "src/b.py" is not allowed for agent "@opencode/explore"'
+        in result.stderr
+    )

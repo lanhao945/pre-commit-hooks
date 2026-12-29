@@ -18,7 +18,7 @@ default_install_hook_types: [prepare-commit-msg, commit-msg]
 
 repos:
   - repo: https://github.com/lanhao945/pre-commit-hooks
-    rev: v0.4.0
+    rev: v0.5.0
     hooks:
       - id: add-assisted-by
       - id: opencode-assisted-role
@@ -48,7 +48,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 ### 行为
 
 1. 与 `validate-assisted-by` 使用同一套环境变量标记检测 harness；没有命中标记时，不修改提交信息。
-2. harness 名称沿用检测结果的显示名；`DSH` 写作 `DeepSeek Harness`。如果同时命中多个 harness，取检测顺序中的第一个。
+2. harness 名称直接使用检测结果中的名称，不做别名转换；`DSH` 保持 `DSH`。如果同时命中多个 harness，取检测顺序中的第一个。
 3. 优先从 `AGENT_MODEL` 取 model：去掉首尾空白，并把每个空白字符、`:` 和其他控制字符替换为 `-`（例如 `DeepSeek V4.1 Flash` → `DeepSeek-V4.1-Flash`，`llama3:8b` → `llama3-8b`）。`AGENT_MODEL` 未设置或为空时，只写 `Assisted-by: <harness>`，不写 model。
 4. 以提交信息文件为准解析末尾 trailer 块；Git 会在 `prepare-commit-msg` 之前把 `git commit --trailer` 的值写入该文件，因此 message 和 `--trailer` 两个入口会合并判断。
 5. 处理规则：
@@ -110,7 +110,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 | OpenClaw | ✅ 支持 | `OPENCLAW_SHELL=exec` |
 | Cline | ⚠️ 部分场景 | `CLINE_ACTIVE`，取决于终端/后端是否注入 |
 | Roo Code | ⚠️ 部分场景 | `ROO_ACTIVE`，取决于终端/后端是否注入 |
-| DeepSeek Harness | ✅ 支持 | `DSH_SHELL` |
+| DSH | ✅ 支持 | `DSH_SHELL` |
 
 布尔型标记接受 `1`、`true`、`yes`、`on`（大小写不敏感）；非空型标记只要值非空；`AI_AGENT=...` 等只按表格中的精确值匹配。`CLAUDECODE` 也可能出现在 Claude Code IDE 集成终端里，因此它并不严格等于“这条命令由 agent 执行”。
 
@@ -149,38 +149,54 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 
 ## validate-assisted-role-owners
 
-当提交信息中存在 `Assisted-Role` trailer 时，根据仓库的 `.agents/CODEOWNERS` 校验本次提交改动的文件是否在声明 agent 的允许范围内。
+当提交信息中存在 `Assisted-Role` trailer 时，根据 `.agents/CODEOWNERS` 校验本次提交的改动文件是否在声明 identity 的允许范围内。identity 由 `Assisted-by` 的 harness 和 `Assisted-Role` 的 role 组合成 `@harness/role`。
+
+### 身份与归一化
+
+- harness 来自 `Assisted-by` trailer：取第一个 `:` 之前的内容；没有 `:` 则取整个值
+- role 来自 `Assisted-Role` trailer
+- 两端在匹配前都做归一化：去掉首尾空白，整体转小写，连续空白替换为 `_`
+  - `Claude Code` → `claude_code`
+  - `DSH` → `dsh`
+  - `OpenCode` → `opencode`
+  - `Team/Reviewer` → `team/reviewer`
+- 组合成 `harness/role`，例如 `opencode/build`、`codex/default`
 
 ### 行为
 
 1. 从提交信息末尾的 trailer 块解析 `Assisted-Role`（键名大小写不敏感）；没有非空的 `Assisted-Role` 时直接通过。
 2. 读取仓库根目录的 `.agents/CODEOWNERS`；文件不存在时直接通过。
-3. 声明的每个 agent 都必须出现在该文件中（owner 写成 `@agent-id`，匹配时去掉 `@`）；否则报告 `unauthorized agent: <agent>` 并阻止提交。
-4. 本次提交的改动文件来自 Git index（`git diff --cached --name-only -z --no-renames`），包含新增、修改、删除以及重命名的旧路径和新路径。
-5. 按文件中规则从上到下匹配，**最后一条匹配的规则生效**；声明 agent 必须在该规则的所有者中，否则报告对应的文件和 agent 并阻止提交。
-6. 存在多个 `Assisted-Role` 时，每个 agent 都必须出现在所有改动文件最后匹配规则的所有者中。
-7. 只检查 trailer 块，正文中的同名行不算；不会修改提交信息或文件。
+3. 从 `Assisted-by` 提取 harness：
+   - 找不到 harness：报告 `missing harness in Assisted-by trailer` 并阻止提交。
+   - 有多个不同 harness：报告 `ambiguous Assisted-by harnesses: ...` 并阻止提交。
+4. 声明的每个 identity 都必须出现在该文件中（owner 写成 `@harness/role`）；否则报告 `unauthorized agent: @<identity>` 并阻止提交。
+5. 本次提交的改动文件来自 Git index（`git diff --cached --name-only -z --no-renames`），包含新增、修改、删除以及重命名的旧路径和新路径。
+6. 按文件中规则从上到下匹配，**最后一条匹配的规则生效**；声明的 identity 必须在该规则的所有者中，否则报告对应的文件和 identity 并阻止提交。
+7. 存在多个 `Assisted-Role` 时，每个 role 都必须出现在所有改动文件最后匹配规则的所有者中。
+8. 只检查 trailer 块，正文中的同名行不算；不会修改提交信息或文件。
 
 ### `.agents/CODEOWNERS` 格式
 
-采用 CODEOWNERS 风格的 glob 路径和 `@agent-id`，路径均相对仓库根目录：
+采用 CODEOWNERS 风格的 glob 路径和 `@harness/role`，路径均相对仓库根目录：
 
 ```text
 # 整行注释
-/src/ @build @reviewer
-/docs/ @explore
-/src/**/*.ts @build
+/src/ @opencode/build @opencode/reviewer
+/docs/ @opencode/explore
+/src/**/*.ts @opencode/build
+/README.md @codex/default
 
 # 可选：显式正则扩展
-re:^tests/.*\.py$ @build
+re:^tests/.*\.py$ @opencode/build
 ```
 
 - 默认路径规则是 CODEOWNERS/gitignore 风格的 glob
 - `re:` 开头表示后面的路径是 Python 正则，按 `re.search` 匹配
+- owner token 必须为 `@harness/role`；去掉 `@` 后按第一个 `/` 拆分，role 中可以继续包含 `/`
+- 旧格式 `@build` 已不再支持，需要迁移为 `@opencode/build` 这类写法
 - 同一行可以有多个 owner
 - 只支持整行 `#` 注释；不支持 `!` 否定规则
 - 未匹配任何规则的文件没有所有者，因此声明了 `Assisted-Role` 时会被阻止
-- owner 大小写敏感；`@team/reviewer` 对应 agent ID `team/reviewer`
 - `.agents/CODEOWNERS` 只由本 hook 读取，不是 GitHub 自己的 CODEOWNERS 文件
 
 ### 限制
@@ -189,6 +205,7 @@ re:^tests/.*\.py$ @build
 - `.agents/CODEOWNERS` 从工作区读取；如果同一次提交修改了该文件，校验看到的是修改后的内容。
 - `git commit --amend` 检查的是当前 index 相对 `HEAD` 的改动。
 - 没有 `Assisted-Role` 或没有 `.agents/CODEOWNERS` 时按设计放行。
+- `Assisted-Role` 目前由 OpenCode 插件注入；`@codex/default` 等 Codex identity 需要对应的 `Assisted-Role` 来源。
 - 只检查 `commit-msg` 阶段可见的本地提交。
 
 ## 结构

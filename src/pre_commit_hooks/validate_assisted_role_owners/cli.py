@@ -14,6 +14,7 @@ from ..common.codeowners import (
     owners_for_path,
     parse_codeowners,
 )
+from ..common.identity import agent_identity, normalize_identity_part
 from ..common.trailers import TrailerParseError, parse_trailers
 
 _PROGRAM = "validate-assisted-role-owners"
@@ -47,15 +48,23 @@ def _error(message: str) -> None:
     print(f"{_PROGRAM}: {message}", file=sys.stderr)
 
 
-def _roles_from_message(message_file: Path) -> list[str]:
+def _message_parts(message_file: Path) -> tuple[list[str], list[str]]:
+    harnesses: list[str] = []
     roles: list[str] = []
     for trailer in parse_trailers(message_file):
-        if trailer.token.lower() != "assisted-role":
-            continue
         value = trailer.value.strip()
-        if value and value not in roles:
-            roles.append(value)
-    return roles
+        if not value:
+            continue
+        token = trailer.token.lower()
+        if token == "assisted-by":
+            harness = normalize_identity_part(value.split(":", 1)[0])
+            if harness and harness not in harnesses:
+                harnesses.append(harness)
+        elif token == "assisted-role":
+            role = normalize_identity_part(value)
+            if role and role not in roles:
+                roles.append(role)
+    return harnesses, roles
 
 
 def _find_repo_root() -> Path:
@@ -111,7 +120,7 @@ def _staged_paths(repo_root: Path) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
-        roles = _roles_from_message(args.message_file)
+        harnesses, roles = _message_parts(args.message_file)
     except TrailerParseError as exc:
         _error(str(exc))
         return _EXIT_ERROR
@@ -135,11 +144,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         _error(str(exc))
         return _EXIT_ERROR
 
+    if not harnesses:
+        _error("missing harness in Assisted-by trailer")
+        return _EXIT_INVALID
+    if len(harnesses) > 1:
+        _error(
+            "ambiguous Assisted-by harnesses: "
+            + ", ".join(sorted(harnesses))
+        )
+        return _EXIT_INVALID
+    identities = [agent_identity(harnesses[0], role) for role in roles]
+
     known = known_owner_ids(rules)
-    unknown = [role for role in roles if role not in known]
+    unknown = [identity for identity in identities if identity not in known]
     if unknown:
-        for role in unknown:
-            _error(f"unauthorized agent: {role}")
+        for identity in unknown:
+            _error(f"unauthorized agent: @{identity}")
         return _EXIT_INVALID
 
     try:
@@ -151,11 +171,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     failures: list[tuple[str, str]] = []
     for path in staged_paths:
         owners = owners_for_path(rules, path)
-        for role in roles:
-            if role not in owners:
-                failures.append((path, role))
+        for identity in identities:
+            if identity not in owners:
+                failures.append((path, identity))
     if failures:
-        for path, role in failures:
-            _error(f'file "{path}" is not allowed for agent "{role}"')
+        for path, identity in failures:
+            _error(f'file "{path}" is not allowed for agent "@{identity}"')
         return _EXIT_INVALID
     return _EXIT_OK

@@ -88,8 +88,8 @@ def test_primary_harness_name_uses_first_detected_agent():
     assert primary_harness_name({"CODEX_CI": "1", "OPENCODE": "1"}) == "OpenCode"
 
 
-def test_primary_harness_name_maps_dsh_to_deepseek_harness():
-    assert primary_harness_name({"DSH_SHELL": "1"}) == "DeepSeek Harness"
+def test_primary_harness_name_preserves_dsh():
+    assert primary_harness_name({"DSH_SHELL": "1"}) == "DSH"
 
 
 def test_primary_harness_name_is_none_without_agent_markers():

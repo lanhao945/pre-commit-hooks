@@ -100,6 +100,21 @@ def test_commit_message_gets_trailer_with_model(tmp_path):
     )
 
 
+def test_dsh_harness_is_preserved(tmp_path):
+    repo, env = init_repo(tmp_path)
+    make_change(repo)
+    agent_env = {
+        **env,
+        "DSH_SHELL": "1",
+        "AGENT_MODEL": "deepseek-flash",
+    }
+    result = commit(repo, agent_env, "-m", "feat: add a")
+    assert result.returncode == 0, result.stderr
+    assert head_message(repo, env) == (
+        "feat: add a\n\nAssisted-by: DSH:deepseek-flash"
+    )
+
+
 def test_commit_trailer_argument_is_completed(tmp_path):
     repo, env = init_repo(tmp_path)
     make_change(repo)

@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 from pathspec import PathSpec
 
+from .identity import agent_identity
+
 
 class CodeownersConfigError(RuntimeError):
     """Raised when the CODEOWNERS file cannot be parsed."""
@@ -47,10 +49,16 @@ def parse_codeowners(text: str) -> tuple[CodeownersRule, ...]:
         for token in parts[1:]:
             if not token.startswith("@") or len(token) == 1:
                 raise CodeownersConfigError(
-                    f"line {line_number}: owner must be written as @agent-id: "
+                    f"line {line_number}: owner must be written as @harness/role: "
                     f"{token!r}"
                 )
-            owners.append(token[1:])
+            harness, separator, role = token[1:].partition("/")
+            if not separator or not harness or not role:
+                raise CodeownersConfigError(
+                    f"line {line_number}: owner must be written as @harness/role: "
+                    f"{token!r}"
+                )
+            owners.append(agent_identity(harness, role))
         if pattern.startswith("!"):
             raise CodeownersConfigError(
                 f"line {line_number}: negative patterns are not supported: "

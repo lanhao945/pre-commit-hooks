@@ -23,7 +23,7 @@
 
 - `--trailer` 的值在 `prepare-commit-msg` 阶段已在 message 文件中，注入 hook 只需处理该文件。
 - Hook 顺序：同一 stage 内 pre-commit 按配置列出顺序执行；不同 stage 按 Git 固定顺序，`prepare-commit-msg` 先于 `commit-msg`。
-- harness 命名：沿用检测结果的显示名，`DSH` 映射为 `DeepSeek Harness`；多个标记同时命中时取检测顺序中的第一个。
+- harness 命名：沿用检测结果的原始名称，不做别名转换（`DSH` 保持 `DSH`）；多个标记同时命中时取检测顺序中的第一个。
 - `AGENT_MODEL` 处理：去掉首尾空白，再把每个空白字符、`:` 和其他控制字符替换为 `-`。
 - 版本发布：本次发布 `0.2.0` 并推送 tag。
 
