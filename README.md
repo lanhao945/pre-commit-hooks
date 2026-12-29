@@ -81,6 +81,7 @@ pre-commit install --hook-type commit-msg
 
 - 只检查本地创建 commit 的路径。`git commit --no-verify` 会跳过 `commit-msg`，本工具不处理这种绕过。
 - `commit-msg` 不会在 cherry-pick 或 rebase 回放时触发；fast-forward merge 不产生 commit；GitHub/GitLab 页面上的 PR 合并、CI 中也没有本地代理环境变量。
+- `git merge` 被本 hook 拦截后会停在未提交的合并状态（存在 `MERGE_HEAD`）；补上 trailer 后执行 `git commit`，或执行 `git merge --abort`。
 - 环境变量可能被清理、容器或 SSH 隔离，也可能在 tmux、IDE 终端、嵌套 agent 中残留；检测到标记只能说明“很可能处于 agent 环境”，不是身份证明。
 - 多个 agent 同时命中时采用“或”判断并全部报告，不会推断具体是哪一个 agent 发起了这次提交。
 - 没有命中标记时不会校验已有 trailer 的格式；这是有意的：人工提交不需要 `Assisted-by`。
