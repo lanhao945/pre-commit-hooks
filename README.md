@@ -5,6 +5,7 @@
 | hook id | 阶段 | 说明 |
 | --- | --- | --- |
 | [`add-assisted-by`](#add-assisted-by) | `prepare-commit-msg` | 在 agent 环境中自动写入或补全 `Assisted-by` trailer |
+| [`opencode-assisted-role`](#opencode-assisted-role) | `prepare-commit-msg` | 在 OpenCode 环境中写入 `Assisted-Role` trailer |
 | [`validate-assisted-by`](#validate-assisted-by) | `commit-msg` | 在 agent 环境中强制要求提交信息带符合格式的 `Assisted-by` trailer |
 
 ## 安装
@@ -16,9 +17,10 @@ default_install_hook_types: [prepare-commit-msg, commit-msg]
 
 repos:
   - repo: https://github.com/lanhao945/pre-commit-hooks
-    rev: v0.2.0
+    rev: v0.3.0
     hooks:
       - id: add-assisted-by
+      - id: opencode-assisted-role
       - id: validate-assisted-by
         args: [--format, agent-model]  # 可选；默认 freeform
 ```
@@ -29,13 +31,13 @@ repos:
 pre-commit install
 ```
 
-`default_install_hook_types` 需要包含所启用 hook 的 `stages`：`add-assisted-by` 使用 `prepare-commit-msg`，`validate-assisted-by` 使用 `commit-msg`。如果配置里没有 `default_install_hook_types`，可以改为：
+`default_install_hook_types` 需要包含所启用 hook 的 `stages`：`add-assisted-by` 和 `opencode-assisted-role` 使用 `prepare-commit-msg`，`validate-assisted-by` 使用 `commit-msg`。如果配置里没有 `default_install_hook_types`，可以改为：
 
 ```bash
 pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 ```
 
-只执行默认的 `pre-commit install`（只安装 `pre-commit` 阶段）时，这两个 hook 都不会运行。
+只执行默认的 `pre-commit install`（只安装 `pre-commit` 阶段）时，这些 hook 都不会运行。
 
 ## add-assisted-by
 
@@ -60,8 +62,28 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 ### 与其它 hook 的顺序
 
 - Git 的阶段顺序固定：`prepare-commit-msg` 在 `commit-msg` 之前；因此 `add-assisted-by` 补全后，`validate-assisted-by` 会在 `commit-msg` 看到完整结果。
-- 同一 stage 内，pre-commit 按 `.pre-commit-config.yaml` 中的列出顺序执行 hook。后续若增加其他注入 hook，且也放在 `prepare-commit-msg`，调整列出顺序即可控制注入顺序。
+- 同一 stage 内，pre-commit 按 `.pre-commit-config.yaml` 中的列出顺序执行 hook。`opencode-assisted-role` 等其他注入 hook 也可以放在它之前或之后，互不影响。
 - `add-assisted-by` 不依赖也不覆盖其他 trailer，因此其他 hook 在它之前或之后追加内容都可以；只有两个 hook 都修改 `Assisted-by` 时才需要明确先后。
+
+## opencode-assisted-role
+
+在 OpenCode agent 环境中，把环境变量 `OPENCODE_AGENT` 的值写入提交信息的 `Assisted-Role` trailer。
+
+### 行为
+
+1. 只在检测到 OpenCode 环境标记时运行；标记包括 `OPENCODE`、`OPENCODE_SESSION_ID`、`OPENCODE_PID`、`AI_AGENT=opencode`。其他环境直接跳过。
+2. 读取 `OPENCODE_AGENT` 并去掉首尾空白。变量不存在、为空或只有空白时跳过，不修改提交信息；值包含换行或其他控制字符时也跳过。
+3. 解析提交信息末尾的 trailer 块，查找 `Assisted-Role`（键名大小写不敏感）：
+   - 没有时追加 `Assisted-Role: <agent>`。
+   - 已有时保持原值，不重复追加，也不覆盖其他来源写入的值（包括空值）。
+4. 只修改 `Assisted-Role`，保留其他 trailer、正文、注释行和换行格式。正文中的同名行不算 trailer；`---` 分隔线之后的内容不会修改。
+5. 以提交信息文件为准判断；`git commit --trailer` 的值在 `prepare-commit-msg` 之前已经写入该文件，因此同样会被识别。
+6. `OPENCODE_AGENT` 由 opencode 侧的 `shell-agent-env` 插件注入；当前环境没有该变量时，本 hook 不会写入任何内容。
+
+### 与其它 hook 的顺序
+
+- `add-assisted-by` 与 `opencode-assisted-role` 都在 `prepare-commit-msg`，分别只负责 `Assisted-by` 和 `Assisted-Role`，互不依赖、互不覆盖；pre-commit 按配置顺序依次执行，先列出哪个都可以。
+- 同一 stage 内的列出顺序只影响两个 trailer 在提交信息中的先后顺序，不影响最终是否都存在。
 
 ## validate-assisted-by
 
@@ -133,10 +155,12 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 ├── src/pre_commit_hooks/
 │   ├── common/                       # 多个 hook 共享的代码
 │   ├── add_assisted_by/              # 每个 hook 一个子包
+│   ├── opencode_assisted_role/
 │   └── validate_assisted_by/
 └── tests/
     ├── common/
     ├── add_assisted_by/
+    ├── opencode_assisted_role/
     └── validate_assisted_by/
 ```
 
@@ -159,4 +183,4 @@ python -m pip install pytest pre-commit
 pytest
 ```
 
-测试覆盖环境变量标记、两个格式、trailer 解析与改写、CLI 退出码，以及真实 git 仓库中的 commit/merge/`--trailer` 场景。
+测试覆盖环境变量标记、两个格式、trailer 解析与改写、`Assisted-Role` 注入、CLI 退出码，以及真实 git 仓库中的 commit/merge/`--trailer` 场景。

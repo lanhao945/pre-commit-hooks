@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from pre_commit_hooks.common.agents import detect_agents, primary_harness_name
+from pre_commit_hooks.common.agents import (
+    detect_agents,
+    is_opencode_agent,
+    primary_harness_name,
+)
 
 
 @pytest.mark.parametrize(
@@ -90,3 +94,22 @@ def test_primary_harness_name_maps_dsh_to_deepseek_harness():
 
 def test_primary_harness_name_is_none_without_agent_markers():
     assert primary_harness_name({}) is None
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"OPENCODE": "1"},
+        {"OPENCODE_SESSION_ID": "session-1"},
+        {"OPENCODE_PID": "123"},
+        {"AI_AGENT": "opencode"},
+    ],
+)
+def test_is_opencode_agent_accepts_opencode_markers(env):
+    assert is_opencode_agent(env)
+
+
+def test_is_opencode_agent_rejects_other_environments():
+    assert not is_opencode_agent({})
+    assert not is_opencode_agent({"CODEX_CI": "1"})
+    assert not is_opencode_agent({"AI_AGENT": "not-opencode"})

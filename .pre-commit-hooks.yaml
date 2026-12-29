@@ -4,6 +4,12 @@
   language: python
   stages: [prepare-commit-msg]
   pass_filenames: true
+- id: opencode-assisted-role
+  name: add Assisted-Role trailer for OpenCode agents
+  entry: opencode-assisted-role
+  language: python
+  stages: [prepare-commit-msg]
+  pass_filenames: true
 - id: validate-assisted-by
   name: validate Assisted-by trailer
   entry: validate-assisted-by

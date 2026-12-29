@@ -114,3 +114,8 @@ def primary_harness_name(env: Mapping[str, str]) -> str | None:
         return None
     name = detected[0].name
     return _TRAILER_HARNESS_NAMES.get(name, name)
+
+
+def is_opencode_agent(env: Mapping[str, str]) -> bool:
+    """Return whether any OpenCode runtime marker is present."""
+    return any(agent.name == "OpenCode" for agent in detect_agents(env))
