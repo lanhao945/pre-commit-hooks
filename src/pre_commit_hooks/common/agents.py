@@ -100,3 +100,17 @@ def detect_agents(env: Mapping[str, str]) -> list[DetectedAgent]:
         DetectedAgent(name, tuple(variables))
         for name, variables in markers_by_agent.items()
     ]
+
+
+_TRAILER_HARNESS_NAMES = {
+    "DSH": "DeepSeek Harness",
+}
+
+
+def primary_harness_name(env: Mapping[str, str]) -> str | None:
+    """Return the harness name used in Assisted-by for the current shell."""
+    detected = detect_agents(env)
+    if not detected:
+        return None
+    name = detected[0].name
+    return _TRAILER_HARNESS_NAMES.get(name, name)

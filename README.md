@@ -4,6 +4,7 @@
 
 | hook id | 阶段 | 说明 |
 | --- | --- | --- |
+| [`add-assisted-by`](#add-assisted-by) | `prepare-commit-msg` | 在 agent 环境中自动写入或补全 `Assisted-by` trailer |
 | [`validate-assisted-by`](#validate-assisted-by) | `commit-msg` | 在 agent 环境中强制要求提交信息带符合格式的 `Assisted-by` trailer |
 
 ## 安装
@@ -11,12 +12,13 @@
 在项目的 `.pre-commit-config.yaml` 中选择需要的 hook：
 
 ```yaml
-default_install_hook_types: [commit-msg]
+default_install_hook_types: [prepare-commit-msg, commit-msg]
 
 repos:
   - repo: https://github.com/lanhao945/pre-commit-hooks
-    rev: v0.1.0
+    rev: v0.2.0
     hooks:
+      - id: add-assisted-by
       - id: validate-assisted-by
         args: [--format, agent-model]  # 可选；默认 freeform
 ```
@@ -27,13 +29,39 @@ repos:
 pre-commit install
 ```
 
-`default_install_hook_types` 需要包含所启用 hook 的 `stages`。以 `validate-assisted-by` 为例，它声明了 `stages: [commit-msg]`，所以必须安装 `commit-msg` 类型的 hook。如果配置里没有 `default_install_hook_types`，可以改为：
+`default_install_hook_types` 需要包含所启用 hook 的 `stages`：`add-assisted-by` 使用 `prepare-commit-msg`，`validate-assisted-by` 使用 `commit-msg`。如果配置里没有 `default_install_hook_types`，可以改为：
 
 ```bash
-pre-commit install --hook-type commit-msg
+pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 ```
 
-只执行默认的 `pre-commit install`（只安装 `pre-commit` 阶段）时，这个 hook 不会运行。
+只执行默认的 `pre-commit install`（只安装 `pre-commit` 阶段）时，这两个 hook 都不会运行。
+
+## add-assisted-by
+
+当提交发生在 AI coding agent 环境中时，自动写入或补全提交信息末尾的 `Assisted-by` trailer。它不校验最终格式，也不修改其他 trailer。
+
+### 行为
+
+1. 与 `validate-assisted-by` 使用同一套环境变量标记检测 harness；没有命中标记时，不修改提交信息。
+2. harness 名称沿用检测结果的显示名；`DSH` 写作 `DeepSeek Harness`。如果同时命中多个 harness，取检测顺序中的第一个。
+3. 优先从 `AGENT_MODEL` 取 model：去掉首尾空白，并把每个空白字符替换为 `-`（例如 `DeepSeek V4.1 Flash` → `DeepSeek-V4.1-Flash`）。`AGENT_MODEL` 未设置或为空时，只写 `Assisted-by: <harness>`，不写 model。
+4. 以提交信息文件为准解析末尾 trailer 块；Git 会在 `prepare-commit-msg` 之前把 `git commit --trailer` 的值写入该文件，因此 message 和 `--trailer` 两个入口会合并判断。
+5. 处理规则：
+   - 没有 `Assisted-by`：在 trailer block 末尾追加 `Assisted-by: <harness>` 或 `Assisted-by: <harness>:<model>`。
+   - 已有完整 `<agent>:<model>`：保持原样。
+   - 已有 `<agent>` 但缺 model：补成 `<agent>:<model>`；值为空时使用检测到的 harness。
+   - 没有 model 可补时：空值补成 `<harness>`，`Agent:` 变成 `Agent`，已有 `Agent` 保持不变。
+   - 多个 `Assisted-by` 会逐个处理；其他非法形态不自动改写，交给 `validate-assisted-by` 报告。
+6. 只改 `Assisted-by` 的 trailer 行，保留其他 trailer、正文、注释行和换行格式；`Assisted-by` 不要求是 trailer block 的最后一行。
+
+如果同时使用 `validate-assisted-by --format agent-model`，且当前环境取不到 `AGENT_MODEL`，生成的 `Assisted-by: <harness>` 会被 `agent-model` 校验拒绝；此时需要安装注入 `AGENT_MODEL` 的插件，或改用 `freeform`。
+
+### 与其它 hook 的顺序
+
+- Git 的阶段顺序固定：`prepare-commit-msg` 在 `commit-msg` 之前；因此 `add-assisted-by` 补全后，`validate-assisted-by` 会在 `commit-msg` 看到完整结果。
+- 同一 stage 内，pre-commit 按 `.pre-commit-config.yaml` 中的列出顺序执行 hook。后续若增加其他注入 hook，且也放在 `prepare-commit-msg`，调整列出顺序即可控制注入顺序。
+- `add-assisted-by` 不依赖也不覆盖其他 trailer，因此其他 hook 在它之前或之后追加内容都可以；只有两个 hook 都修改 `Assisted-by` 时才需要明确先后。
 
 ## validate-assisted-by
 
@@ -67,9 +95,9 @@ pre-commit install --hook-type commit-msg
 1. 从环境变量判断是否处于代理（agent）环境中；没有命中任何标记时，直接通过。
 2. 命中后，用 `git interpret-trailers --parse` 解析提交信息末尾的 trailer 块，必须至少存在一个 `Assisted-by`。
 3. 所有 `Assisted-by` trailer 的值都必须符合当前 `--format`；否则以非零状态码报错，阻止创建 commit。
-4. 不注入、不修改提交信息。如果需要自动补 trailer，应另配一个 `prepare-commit-msg` hook（本 hook 在 `commit-msg` 阶段运行，能看到补完后的最终消息）。
+4. 不注入、不修改提交信息。需要自动补 trailer 时，可以启用同仓库的 `add-assisted-by`。
 
-`commit-msg` 阶段会在 commit 对象创建前拿到最终提交信息，普通 commit、`--amend`、非 fast-forward merge 都会经过它。
+`commit-msg` 阶段会在 commit 对象创建前拿到最终提交信息，普通 commit、`--amend`、非 fast-forward merge 都会经过它。`git commit --trailer` 传入的 trailer 也会出现在这里参与校验。
 
 ### 格式
 
@@ -93,7 +121,7 @@ pre-commit install --hook-type commit-msg
 - 环境变量可能被清理、容器或 SSH 隔离，也可能在 tmux、IDE 终端、嵌套 agent 中残留；检测到标记只能说明“很可能处于 agent 环境”，不是身份证明。
 - 多个 agent 同时命中时采用“或”判断并全部报告，不会推断具体是哪一个 agent 发起了这次提交。
 - 没有命中标记时不会校验已有 trailer 的格式；这是有意的：人工提交不需要 `Assisted-by`。
-- 需要人工提交和代理提交同时有效时，建议由另一个 hook 负责在缺失时注入，再由本 hook 校验最终格式。
+- 需要自动补全时，可配合 `add-assisted-by` 使用，由它负责在缺失时注入，再由本 hook 校验最终格式。
 
 ## 结构
 
@@ -101,11 +129,14 @@ pre-commit install --hook-type commit-msg
 .
 ├── .pre-commit-hooks.yaml            # hook 清单：每个 hook 对应一个 id
 ├── pyproject.toml                    # Python 包与命令行入口
+├── docs/superpowers/                 # 设计与实现计划
 ├── src/pre_commit_hooks/
 │   ├── common/                       # 多个 hook 共享的代码
-│   └── validate_assisted_by/         # 每个 hook 一个子包
+│   ├── add_assisted_by/              # 每个 hook 一个子包
+│   └── validate_assisted_by/
 └── tests/
     ├── common/
+    ├── add_assisted_by/
     └── validate_assisted_by/
 ```
 
@@ -128,4 +159,4 @@ python -m pip install pytest pre-commit
 pytest
 ```
 
-测试覆盖环境变量标记、两个格式、trailer 解析、CLI 退出码，以及真实 git 仓库中的 commit/merge 场景。
+测试覆盖环境变量标记、两个格式、trailer 解析与改写、CLI 退出码，以及真实 git 仓库中的 commit/merge/`--trailer` 场景。
