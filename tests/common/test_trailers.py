@@ -19,7 +19,8 @@ pytestmark = pytest.mark.skipif(
 
 def write_message(tmp_path, text):
     path = tmp_path / "COMMIT_EDITMSG"
-    path.write_text(text, encoding="utf-8")
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
     return path
 
 
@@ -85,6 +86,34 @@ def test_append_trailer_reports_missing_message_file(tmp_path):
         append_trailer(tmp_path / "missing", "Assisted-by", "OpenCode:model")
 
 
+def test_append_trailer_preserves_crlf_line_endings(tmp_path):
+    path = write_message(tmp_path, "feat: x\r\n\r\nbody\r\n")
+    append_trailer(path, "Assisted-by", "OpenCode:model")
+    assert path.read_bytes().decode("utf-8") == (
+        "feat: x\r\n\r\nbody\r\n\r\nAssisted-by: OpenCode:model\r\n"
+    )
+
+
+def test_append_trailer_preserves_existing_trailer_and_comment_endings(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\r\n\r\nSigned-off-by: A <a@b>\r\n# comment\r\n",
+    )
+    append_trailer(path, "Assisted-by", "OpenCode:model")
+    assert path.read_bytes().decode("utf-8") == (
+        "feat: x\r\n\r\nSigned-off-by: A <a@b>\r\n"
+        "Assisted-by: OpenCode:model\r\n# comment\r\n"
+    )
+
+
+def test_append_trailer_handles_message_without_final_newline(tmp_path):
+    path = write_message(tmp_path, "feat: x")
+    append_trailer(path, "Assisted-by", "OpenCode:model")
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: OpenCode:model\n"
+    )
+
+
 def test_rewrite_trailer_values_preserves_other_trailers(tmp_path):
     path = write_message(
         tmp_path,
@@ -138,6 +167,28 @@ def test_rewrite_trailer_values_ignores_body_matches(tmp_path):
     rewrite_trailer_values(path, "Assisted-by", ["Foo:model"])
     assert path.read_text(encoding="utf-8") == (
         "feat: x\n\nAssisted-by: Body\n\nAssisted-by: Foo:model\n"
+    )
+
+
+def test_rewrite_trailer_values_stops_at_divider(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: Foo\n---\nAssisted-by: Bar\n",
+    )
+    rewrite_trailer_values(path, "Assisted-by", ["Foo:model"])
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: Foo:model\n---\nAssisted-by: Bar\n"
+    )
+
+
+def test_rewrite_trailer_values_stops_at_divider_after_comment(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: Foo\n# note\n---\nAssisted-by: Bar\n",
+    )
+    rewrite_trailer_values(path, "Assisted-by", ["Foo:model"])
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: Foo:model\n# note\n---\nAssisted-by: Bar\n"
     )
 
 

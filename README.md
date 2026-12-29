@@ -45,7 +45,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 
 1. 与 `validate-assisted-by` 使用同一套环境变量标记检测 harness；没有命中标记时，不修改提交信息。
 2. harness 名称沿用检测结果的显示名；`DSH` 写作 `DeepSeek Harness`。如果同时命中多个 harness，取检测顺序中的第一个。
-3. 优先从 `AGENT_MODEL` 取 model：去掉首尾空白，并把每个空白字符替换为 `-`（例如 `DeepSeek V4.1 Flash` → `DeepSeek-V4.1-Flash`）。`AGENT_MODEL` 未设置或为空时，只写 `Assisted-by: <harness>`，不写 model。
+3. 优先从 `AGENT_MODEL` 取 model：去掉首尾空白，并把每个空白字符、`:` 和其他控制字符替换为 `-`（例如 `DeepSeek V4.1 Flash` → `DeepSeek-V4.1-Flash`，`llama3:8b` → `llama3-8b`）。`AGENT_MODEL` 未设置或为空时，只写 `Assisted-by: <harness>`，不写 model。
 4. 以提交信息文件为准解析末尾 trailer 块；Git 会在 `prepare-commit-msg` 之前把 `git commit --trailer` 的值写入该文件，因此 message 和 `--trailer` 两个入口会合并判断。
 5. 处理规则：
    - 没有 `Assisted-by`：在 trailer block 末尾追加 `Assisted-by: <harness>` 或 `Assisted-by: <harness>:<model>`。
@@ -53,7 +53,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
    - 已有 `<agent>` 但缺 model：补成 `<agent>:<model>`；值为空时使用检测到的 harness。
    - 没有 model 可补时：空值补成 `<harness>`，`Agent:` 变成 `Agent`，已有 `Agent` 保持不变。
    - 多个 `Assisted-by` 会逐个处理；其他非法形态不自动改写，交给 `validate-assisted-by` 报告。
-6. 只改 `Assisted-by` 的 trailer 行，保留其他 trailer、正文、注释行和换行格式；`Assisted-by` 不要求是 trailer block 的最后一行。
+6. 只改 `Assisted-by` 的 trailer 行，保留其他 trailer、正文、注释行和换行格式；`---` 分隔线之后的内容不会被修改；`Assisted-by` 不要求是 trailer block 的最后一行。
 
 如果同时使用 `validate-assisted-by --format agent-model`，且当前环境取不到 `AGENT_MODEL`，生成的 `Assisted-by: <harness>` 会被 `agent-model` 校验拒绝；此时需要安装注入 `AGENT_MODEL` 的插件，或改用 `freeform`。
 

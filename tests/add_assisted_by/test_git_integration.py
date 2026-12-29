@@ -186,3 +186,36 @@ def test_injected_trailer_passes_validation_hook(tmp_path):
     assert head_message(repo, env).endswith(
         "Assisted-by: OpenCode:DeepSeek-V4.1-Flash"
     )
+
+
+def test_colon_model_is_sanitized_and_passes_validation(tmp_path):
+    repo, env = init_repo(tmp_path, validate=True)
+    make_change(repo)
+    agent_env = {
+        **env,
+        "OPENCODE": "1",
+        "AGENT_MODEL": "llama3:8b",
+    }
+    result = commit(repo, agent_env, "-m", "feat: add a")
+    assert result.returncode == 0, result.stderr
+    assert head_message(repo, env).endswith("Assisted-by: OpenCode:llama3-8b")
+
+
+def test_content_after_divider_is_preserved(tmp_path):
+    repo, env = init_repo(tmp_path)
+    make_change(repo)
+    agent_env = {
+        **env,
+        "OPENCODE": "1",
+        "AGENT_MODEL": "deepseek-flash",
+    }
+    message = (
+        "feat: add a\n\nAssisted-by: OpenCode\n"
+        "---\nAssisted-by: Patch body"
+    )
+    result = commit(repo, agent_env, "-m", message)
+    assert result.returncode == 0, result.stderr
+    assert head_message(repo, env) == (
+        "feat: add a\n\nAssisted-by: OpenCode:deepseek-flash\n"
+        "---\nAssisted-by: Patch body"
+    )

@@ -14,7 +14,7 @@
 
 ## 非目标
 
-- 不改 `validate-assisted-by` 的校验规则（用户确认保持 `agent-model` 严格规则，`AGENT_MODEL` 中的空格在注入时替换为 `-`）。
+- 不改 `validate-assisted-by` 的校验规则（用户确认保持 `agent-model` 严格规则；`AGENT_MODEL` 中的空白、`:` 和其他控制字符在注入时替换为 `-`）。
 - 不解析 `git commit --trailer` 的命令行参数；实测 Git 2.53 在 `prepare-commit-msg` 运行前已把它写入 message 文件。
 - 不把正文中的同名行当作 trailer；Git 只识别消息末尾的 trailer block，与现有校验保持一致。
 - 不修改其他 trailer 的内容或顺序。
@@ -24,7 +24,7 @@
 - `--trailer` 的值在 `prepare-commit-msg` 阶段已在 message 文件中，注入 hook 只需处理该文件。
 - Hook 顺序：同一 stage 内 pre-commit 按配置列出顺序执行；不同 stage 按 Git 固定顺序，`prepare-commit-msg` 先于 `commit-msg`。
 - harness 命名：沿用检测结果的显示名，`DSH` 映射为 `DeepSeek Harness`；多个标记同时命中时取检测顺序中的第一个。
-- `AGENT_MODEL` 处理：去掉首尾空白，再把每个空白字符替换为 `-`。
+- `AGENT_MODEL` 处理：去掉首尾空白，再把每个空白字符、`:` 和其他控制字符替换为 `-`。
 - 版本发布：本次发布 `0.2.0` 并推送 tag。
 
 ## 方案对比
@@ -52,6 +52,7 @@
     - 无 `model` 时：空值补成 `<harness>`；`Agent:` 补成 `Agent`；已有 `Agent` 不动。
   - 其他非法形态（多冒号、model 含空白等）：不改写，交给 `validate-assisted-by` 报告。
 - 多条 `Assisted-by`：逐条处理；其余 trailer、正文、注释行和行尾格式保留。
+- 只处理 Git trailer block；`---` 分隔线之后的内容不修改。
 - 新增 trailer 使用 `git interpret-trailers --in-place`；改写已有 `Assisted-by` 值只替换对应的 trailer 行，不移动其位置。
 
 ### 配置与顺序

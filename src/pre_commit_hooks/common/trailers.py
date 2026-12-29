@@ -8,6 +8,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+_DIVIDER_RE = re.compile(r"^---(?:\s|$)")
+
 
 class TrailerParseError(RuntimeError):
     """Raised when the message file cannot be parsed."""
@@ -55,10 +57,43 @@ def parse_trailers(message_file: Path) -> list[Trailer]:
     return trailers
 
 
+def _read_message_text(message_file: Path) -> str:
+    try:
+        with message_file.open("r", encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except OSError as exc:
+        raise TrailerUpdateError(
+            f"could not read commit message file {message_file}: {exc}"
+        ) from exc
+
+
+def _write_message_text(message_file: Path, text: str) -> None:
+    try:
+        with message_file.open("w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    except OSError as exc:
+        raise TrailerUpdateError(
+            f"could not write commit message file {message_file}: {exc}"
+        ) from exc
+
+
+def _first_line_ending(text: str) -> str:
+    match = re.search(r"\r\n|\n|\r", text)
+    return match.group(0) if match else "\n"
+
+
+def _normalize_line_endings(text: str, ending: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    if ending == "\n":
+        return normalized
+    return normalized.replace("\n", ending)
+
+
 def append_trailer(message_file: Path, token: str, value: str) -> None:
     """Append a trailer to the message using Git's trailer editor."""
     if not message_file.is_file():
         raise TrailerUpdateError(f"commit message file does not exist: {message_file}")
+    original = _read_message_text(message_file)
     try:
         result = subprocess.run(
             [
@@ -82,6 +117,10 @@ def append_trailer(message_file: Path, token: str, value: str) -> None:
         raise TrailerUpdateError(
             f"'git interpret-trailers' failed: {detail}"
         )
+    ending = _first_line_ending(original)
+    if ending != "\n":
+        updated = _read_message_text(message_file)
+        _write_message_text(message_file, _normalize_line_endings(updated, ending))
 
 
 def _split_line_ending(line: str) -> tuple[str, str]:
@@ -102,19 +141,19 @@ def rewrite_trailer_values(
     """Replace the values of the last len(values) trailers named token."""
     if not values:
         return
-    try:
-        with message_file.open("r", encoding="utf-8", newline="") as handle:
-            text = handle.read()
-    except OSError as exc:
-        raise TrailerUpdateError(
-            f"could not read commit message file {message_file}: {exc}"
-        ) from exc
+    text = _read_message_text(message_file)
     lines = text.splitlines(keepends=True)
     trailer_re = re.compile(
         rf"^(?P<prefix>(?i:{re.escape(token)})[ \t]*[:=][ \t]*)(?P<value>.*)$"
     )
+    search_limit = len(lines)
+    for index, line in enumerate(lines):
+        content, _ = _split_line_ending(line)
+        if _DIVIDER_RE.match(content):
+            search_limit = index
+            break
     matches: list[int] = []
-    for index in range(len(lines) - 1, -1, -1):
+    for index in range(search_limit - 1, -1, -1):
         content, _ = _split_line_ending(lines[index])
         if trailer_re.match(content):
             matches.append(index)
@@ -150,10 +189,4 @@ def rewrite_trailer_values(
         )
     for index, end, prefix, line_ending, new_value in reversed(replacements):
         lines[index:end] = [f"{prefix}{new_value}{line_ending}"]
-    try:
-        with message_file.open("w", encoding="utf-8", newline="") as handle:
-            handle.write("".join(lines))
-    except OSError as exc:
-        raise TrailerUpdateError(
-            f"could not write commit message file {message_file}: {exc}"
-        ) from exc
+    _write_message_text(message_file, "".join(lines))

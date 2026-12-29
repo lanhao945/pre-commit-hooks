@@ -56,6 +56,17 @@ def test_blank_agent_model_adds_harness_only(tmp_path):
     )
 
 
+def test_colon_in_model_is_sanitized(tmp_path):
+    path = message_file(tmp_path, "feat: add a file\n")
+    assert main(
+        [str(path)],
+        env={"OPENCODE": "1", "AGENT_MODEL": "llama3:8b"},
+    ) == 0
+    assert path.read_text(encoding="utf-8") == (
+        "feat: add a file\n\nAssisted-by: OpenCode:llama3-8b\n"
+    )
+
+
 def test_existing_complete_trailer_is_left_alone(tmp_path):
     path = message_file(
         tmp_path,

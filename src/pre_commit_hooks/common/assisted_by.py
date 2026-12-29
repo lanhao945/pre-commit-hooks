@@ -12,8 +12,11 @@ from .trailers import (
 
 
 def normalize_model(raw: str) -> str:
-    """Trim the model and replace each whitespace character with a dash."""
-    return "".join("-" if char.isspace() else char for char in raw.strip())
+    """Trim the model and replace whitespace, colons and controls with dashes."""
+    return "".join(
+        "-" if char.isspace() or char == ":" or ord(char) < 32 else char
+        for char in raw.strip()
+    )
 
 
 def format_assisted_by(harness: str, model: str | None) -> str:

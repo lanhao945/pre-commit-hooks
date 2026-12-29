@@ -9,7 +9,8 @@ from pre_commit_hooks.common.assisted_by import (
 
 def write_message(tmp_path, text):
     path = tmp_path / "COMMIT_EDITMSG"
-    path.write_text(text, encoding="utf-8")
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
     return path
 
 
@@ -23,6 +24,15 @@ def test_normalize_model_replaces_each_whitespace_character():
 
 def test_normalize_model_keeps_other_characters():
     assert normalize_model("lds/deepseek-flash#high") == "lds/deepseek-flash#high"
+
+
+def test_normalize_model_replaces_colon():
+    assert normalize_model("llama3:8b") == "llama3-8b"
+    assert normalize_model("a b:c") == "a-b-c"
+
+
+def test_normalize_model_replaces_control_characters():
+    assert normalize_model("a\x01b") == "a-b"
 
 
 def test_normalize_model_can_be_empty():
@@ -126,6 +136,28 @@ def test_ensure_assisted_by_ignores_body_like_trailer(tmp_path):
     assert path.read_text(encoding="utf-8") == (
         "feat: x\n\nAssisted-by: Foo\nmore body\n\n"
         "Assisted-by: OpenCode:deepseek-flash\n"
+    )
+
+
+def test_ensure_assisted_by_does_not_touch_content_after_divider(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: Foo\n---\nAssisted-by: Bar\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "model") is True
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: Foo:model\n---\nAssisted-by: Bar\n"
+    )
+
+
+def test_ensure_assisted_by_preserves_crlf_on_completion(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\r\n\r\nAssisted-by: Foo\r\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "model") is True
+    assert path.read_bytes().decode("utf-8") == (
+        "feat: x\r\n\r\nAssisted-by: Foo:model\r\n"
     )
 
 
