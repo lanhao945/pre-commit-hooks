@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pre-commit-hooks"
-version = "0.3.0"
+version = "0.4.0"
 description = "A collection of pre-commit hooks for commits made in coding-agent environments."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -16,7 +16,7 @@ classifiers = [
     "Operating System :: OS Independent",
     "Topic :: Software Development :: Quality Assurance",
 ]
-dependencies = []
+dependencies = ["pathspec>=0.12"]
 
 [project.urls]
 Repository = "https://github.com/lanhao945/pre-commit-hooks"
@@ -25,6 +25,7 @@ Repository = "https://github.com/lanhao945/pre-commit-hooks"
 add-assisted-by = "pre_commit_hooks.add_assisted_by.cli:main"
 opencode-assisted-role = "pre_commit_hooks.opencode_assisted_role.cli:main"
 validate-assisted-by = "pre_commit_hooks.validate_assisted_by.cli:main"
+validate-assisted-role-owners = "pre_commit_hooks.validate_assisted_role_owners.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

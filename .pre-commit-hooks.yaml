@@ -16,3 +16,9 @@
   language: python
   stages: [commit-msg]
   pass_filenames: true
+- id: validate-assisted-role-owners
+  name: validate Assisted-Role file ownership
+  entry: validate-assisted-role-owners
+  language: python
+  stages: [commit-msg]
+  pass_filenames: true

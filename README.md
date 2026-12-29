@@ -7,6 +7,7 @@
 | [`add-assisted-by`](#add-assisted-by) | `prepare-commit-msg` | 在 agent 环境中自动写入或补全 `Assisted-by` trailer |
 | [`opencode-assisted-role`](#opencode-assisted-role) | `prepare-commit-msg` | 在 OpenCode 环境中写入 `Assisted-Role` trailer |
 | [`validate-assisted-by`](#validate-assisted-by) | `commit-msg` | 在 agent 环境中强制要求提交信息带符合格式的 `Assisted-by` trailer |
+| [`validate-assisted-role-owners`](#validate-assisted-role-owners) | `commit-msg` | 根据 `Assisted-Role` 和 `.agents/CODEOWNERS` 校验改动文件范围 |
 
 ## 安装
 
@@ -17,12 +18,13 @@ default_install_hook_types: [prepare-commit-msg, commit-msg]
 
 repos:
   - repo: https://github.com/lanhao945/pre-commit-hooks
-    rev: v0.3.0
+    rev: v0.4.0
     hooks:
       - id: add-assisted-by
       - id: opencode-assisted-role
       - id: validate-assisted-by
         args: [--format, agent-model]  # 可选；默认 freeform
+      - id: validate-assisted-role-owners
 ```
 
 然后执行：
@@ -31,7 +33,7 @@ repos:
 pre-commit install
 ```
 
-`default_install_hook_types` 需要包含所启用 hook 的 `stages`：`add-assisted-by` 和 `opencode-assisted-role` 使用 `prepare-commit-msg`，`validate-assisted-by` 使用 `commit-msg`。如果配置里没有 `default_install_hook_types`，可以改为：
+`default_install_hook_types` 需要包含所启用 hook 的 `stages`：`add-assisted-by` 和 `opencode-assisted-role` 使用 `prepare-commit-msg`，`validate-assisted-by` 和 `validate-assisted-role-owners` 使用 `commit-msg`。如果配置里没有 `default_install_hook_types`，可以改为：
 
 ```bash
 pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
@@ -145,6 +147,50 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 - 没有命中标记时不会校验已有 trailer 的格式；这是有意的：人工提交不需要 `Assisted-by`。
 - 需要自动补全时，可配合 `add-assisted-by` 使用，由它负责在缺失时注入，再由本 hook 校验最终格式。
 
+## validate-assisted-role-owners
+
+当提交信息中存在 `Assisted-Role` trailer 时，根据仓库的 `.agents/CODEOWNERS` 校验本次提交改动的文件是否在声明 agent 的允许范围内。
+
+### 行为
+
+1. 从提交信息末尾的 trailer 块解析 `Assisted-Role`（键名大小写不敏感）；没有非空的 `Assisted-Role` 时直接通过。
+2. 读取仓库根目录的 `.agents/CODEOWNERS`；文件不存在时直接通过。
+3. 声明的每个 agent 都必须出现在该文件中（owner 写成 `@agent-id`，匹配时去掉 `@`）；否则报告 `unauthorized agent: <agent>` 并阻止提交。
+4. 本次提交的改动文件来自 Git index（`git diff --cached --name-only -z --no-renames`），包含新增、修改、删除以及重命名的旧路径和新路径。
+5. 按文件中规则从上到下匹配，**最后一条匹配的规则生效**；声明 agent 必须在该规则的所有者中，否则报告对应的文件和 agent 并阻止提交。
+6. 存在多个 `Assisted-Role` 时，每个 agent 都必须出现在所有改动文件最后匹配规则的所有者中。
+7. 只检查 trailer 块，正文中的同名行不算；不会修改提交信息或文件。
+
+### `.agents/CODEOWNERS` 格式
+
+采用 CODEOWNERS 风格的 glob 路径和 `@agent-id`，路径均相对仓库根目录：
+
+```text
+# 整行注释
+/src/ @build @reviewer
+/docs/ @explore
+/src/**/*.ts @build
+
+# 可选：显式正则扩展
+re:^tests/.*\.py$ @build
+```
+
+- 默认路径规则是 CODEOWNERS/gitignore 风格的 glob
+- `re:` 开头表示后面的路径是 Python 正则，按 `re.search` 匹配
+- 同一行可以有多个 owner
+- 只支持整行 `#` 注释；不支持 `!` 否定规则
+- 未匹配任何规则的文件没有所有者，因此声明了 `Assisted-Role` 时会被阻止
+- owner 大小写敏感；`@team/reviewer` 对应 agent ID `team/reviewer`
+- `.agents/CODEOWNERS` 只由本 hook 读取，不是 GitHub 自己的 CODEOWNERS 文件
+
+### 限制
+
+- 这是本地 hook，不是强制安全边界：`--no-verify`、pre-commit 的 `SKIP`、未安装 hook、修改或删除 `.agents/CODEOWNERS` 等都可能绕过。
+- `.agents/CODEOWNERS` 从工作区读取；如果同一次提交修改了该文件，校验看到的是修改后的内容。
+- `git commit --amend` 检查的是当前 index 相对 `HEAD` 的改动。
+- 没有 `Assisted-Role` 或没有 `.agents/CODEOWNERS` 时按设计放行。
+- 只检查 `commit-msg` 阶段可见的本地提交。
+
 ## 结构
 
 ```text
@@ -156,12 +202,14 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 │   ├── common/                       # 多个 hook 共享的代码
 │   ├── add_assisted_by/              # 每个 hook 一个子包
 │   ├── opencode_assisted_role/
-│   └── validate_assisted_by/
+│   ├── validate_assisted_by/
+│   └── validate_assisted_role_owners/
 └── tests/
     ├── common/
     ├── add_assisted_by/
     ├── opencode_assisted_role/
-    └── validate_assisted_by/
+    ├── validate_assisted_by/
+    └── validate_assisted_role_owners/
 ```
 
 新增 hook 时：
@@ -183,4 +231,4 @@ python -m pip install pytest pre-commit
 pytest
 ```
 
-测试覆盖环境变量标记、两个格式、trailer 解析与改写、`Assisted-Role` 注入、CLI 退出码，以及真实 git 仓库中的 commit/merge/`--trailer` 场景。
+测试覆盖环境变量标记、两个格式、trailer 解析与改写、`Assisted-Role` 注入与文件范围校验、CLI 退出码，以及真实 git 仓库中的 commit/merge/`--trailer` 场景。
