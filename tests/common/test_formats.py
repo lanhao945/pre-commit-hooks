@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from validate_assisted_by.formats import FORMATS, validate_value
+from pre_commit_hooks.common.formats import FORMATS, validate_value
 
 
 @pytest.mark.parametrize(

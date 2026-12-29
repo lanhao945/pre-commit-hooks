@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from validate_assisted_by.agents import MARKERS
+from pre_commit_hooks.common.agents import MARKERS
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git is not installed"
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_DIR = REPO_ROOT / "src"
 
 
@@ -53,7 +53,7 @@ def init_repo(tmp_path, extra_hook_args=()):
     extra = " ".join(shlex.quote(arg) for arg in extra_hook_args)
     hook.write_text(
         "#!/bin/sh\n"
-        f"exec {shlex.quote(sys.executable)} -m validate_assisted_by {extra} \"$1\"\n",
+        f"exec {shlex.quote(sys.executable)} -m pre_commit_hooks.validate_assisted_by {extra} \"$1\"\n",
         encoding="utf-8",
     )
     hook.chmod(0o755)

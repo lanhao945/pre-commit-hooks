@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from validate_assisted_by.cli import main
+from pre_commit_hooks.validate_assisted_by.cli import main
 
 
 def message_file(tmp_path, text):

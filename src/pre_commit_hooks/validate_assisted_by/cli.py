@@ -8,15 +8,15 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from .agents import DetectedAgent, detect_agents
-from .formats import (
+from ..common.agents import DetectedAgent, detect_agents
+from ..common.formats import (
     DEFAULT_FORMAT,
     FORMATS,
     describe_format,
     example_for,
     validate_value,
 )
-from .trailers import TrailerParseError, parse_trailers
+from ..common.trailers import TrailerParseError, parse_trailers
 
 _PROGRAM = "validate-assisted-by"
 _EXIT_OK = 0

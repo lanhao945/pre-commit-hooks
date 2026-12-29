@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from validate_assisted_by.trailers import TrailerParseError, parse_trailers
+from pre_commit_hooks.common.trailers import TrailerParseError, parse_trailers
 
 pytestmark = pytest.mark.skipif(
     shutil.which("git") is None, reason="git is not installed"

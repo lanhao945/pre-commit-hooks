@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from validate_assisted_by.agents import detect_agents
+from pre_commit_hooks.common.agents import detect_agents
 
 
 @pytest.mark.parametrize(
