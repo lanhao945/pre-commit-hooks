@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "validate-assisted-by"
+version = "0.1.0"
+description = "Pre-commit hook that requires an Assisted-by trailer for commits made in coding-agent environments."
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "lanhao" }]
+keywords = ["pre-commit", "assisted-by", "coding-agents", "git", "trailers"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/lanhao945/validate-assisted-by"
+
+[project.scripts]
+validate-assisted-by = "validate_assisted_by.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

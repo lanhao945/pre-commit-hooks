@@ -1,0 +1,6 @@
+- id: validate-assisted-by
+  name: validate Assisted-by trailer
+  entry: validate-assisted-by
+  language: python
+  stages: [commit-msg]
+  pass_filenames: true
