@@ -4,10 +4,12 @@
 
 | hook id | 阶段 | 说明 |
 | --- | --- | --- |
-| [`opencode-assisted-by`](#opencode-assisted-by-和-codex-assisted-by) | `prepare-commit-msg` | 在 OpenCode 环境中读取 `OPENCODE_MODEL`，写入或补全 `Assisted-by` trailer |
-| [`codex-assisted-by`](#opencode-assisted-by-和-codex-assisted-by) | `prepare-commit-msg` | 在 Codex 环境中读取 `CODEX_MODEL`，写入或补全 `Assisted-by` trailer |
-| [`opencode-assisted-role`](#opencode-assisted-role-和-codex-assisted-role) | `prepare-commit-msg` | 在 OpenCode 环境中读取 `OPENCODE_ROLE`，写入或追加 `Assisted-Role` trailer |
-| [`codex-assisted-role`](#opencode-assisted-role-和-codex-assisted-role) | `prepare-commit-msg` | 在 Codex 环境中读取 `CODEX_ROLE`，写入或追加 `Assisted-Role` trailer |
+| [`opencode-assisted-by`](#opencode-assisted-bycodex-assisted-by-和-claude-assisted-by) | `prepare-commit-msg` | 在 OpenCode 环境中读取 `OPENCODE_MODEL`，写入或补全 `Assisted-by` trailer |
+| [`codex-assisted-by`](#opencode-assisted-bycodex-assisted-by-和-claude-assisted-by) | `prepare-commit-msg` | 在 Codex 环境中读取 `CODEX_MODEL`，写入或补全 `Assisted-by` trailer |
+| [`claude-assisted-by`](#opencode-assisted-bycodex-assisted-by-和-claude-assisted-by) | `prepare-commit-msg` | 在 Claude Code 环境中写入 `Assisted-by: Claude Code`（不含 model） |
+| [`opencode-assisted-role`](#opencode-assisted-rolecodex-assisted-role-和-claude-assisted-role) | `prepare-commit-msg` | 在 OpenCode 环境中读取 `OPENCODE_ROLE`，写入或追加 `Assisted-Role` trailer |
+| [`codex-assisted-role`](#opencode-assisted-rolecodex-assisted-role-和-claude-assisted-role) | `prepare-commit-msg` | 在 Codex 环境中读取 `CODEX_ROLE`，写入或追加 `Assisted-Role` trailer |
+| [`claude-assisted-role`](#opencode-assisted-rolecodex-assisted-role-和-claude-assisted-role) | `prepare-commit-msg` | 在 Claude Code 环境中读取 `CLAUDE_ROLE`，写入或追加 `Assisted-Role` trailer |
 | [`validate-assisted-by`](#validate-assisted-by) | `commit-msg` | 在 agent 环境中强制要求提交信息带符合格式的 `Assisted-by` trailer |
 | [`validate-assisted-role-owners`](#validate-assisted-role-owners) | `commit-msg` | 根据 `Assisted-Role` 和 `.agents/CODEOWNERS` 校验改动文件范围 |
 
@@ -20,12 +22,14 @@ default_install_hook_types: [prepare-commit-msg, commit-msg]
 
 repos:
   - repo: https://github.com/lanhao945/pre-commit-hooks
-    rev: v0.6.0
+    rev: v0.7.0
     hooks:
       - id: opencode-assisted-by
       - id: codex-assisted-by
+      - id: claude-assisted-by
       - id: opencode-assisted-role
       - id: codex-assisted-role
+      - id: claude-assisted-role
       - id: validate-assisted-by
         args: [--format, agent-model]  # 可选；默认 freeform
       - id: validate-assisted-role-owners
@@ -37,7 +41,7 @@ repos:
 pre-commit install
 ```
 
-`default_install_hook_types` 需要包含所启用 hook 的 `stages`：四个注入 hook 都使用 `prepare-commit-msg`，两个校验 hook 使用 `commit-msg`。如果配置里没有 `default_install_hook_types`，可以改为：
+`default_install_hook_types` 需要包含所启用 hook 的 `stages`：所有注入 hook 都使用 `prepare-commit-msg`，两个校验 hook 使用 `commit-msg`。如果配置里没有 `default_install_hook_types`，可以改为：
 
 ```bash
 pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
@@ -45,16 +49,16 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 
 只执行默认的 `pre-commit install`（只安装 `pre-commit` 阶段）时，这些 hook 都不会运行。
 
-## opencode-assisted-by 和 codex-assisted-by
+## opencode-assisted-by、codex-assisted-by 和 claude-assisted-by
 
-在对应的 agent 环境中，分别把 `OPENCODE_MODEL`、`CODEX_MODEL` 写入或补全提交信息的 `Assisted-by` trailer。
+在对应的 agent 环境中，分别把 `OPENCODE_MODEL`、`CODEX_MODEL` 写入或补全提交信息的 `Assisted-by` trailer；`claude-assisted-by` 不写 model，只写 `Assisted-by: Claude Code`。
 
 ### 行为
 
-1. `opencode-assisted-by` 只在检测到 OpenCode 环境标记时运行：`OPENCODE`、`OPENCODE_SESSION_ID`、`OPENCODE_PID`、`AI_AGENT=opencode`。`codex-assisted-by` 只在检测到 Codex 标记时运行：`CODEX_THREAD_ID`、`CODEX_SESSION_ID`、`CODEX_CI`。其他环境直接跳过。
-2. 分别读取 `OPENCODE_MODEL`、`CODEX_MODEL`：去掉首尾空白，并把空白、`:` 和其他控制字符替换为 `-`。变量不存在、为空或只有空白时，只写 `Assisted-by: OpenCode` / `Assisted-by: Codex`，不写 model。
+1. `opencode-assisted-by` 只在检测到 OpenCode 环境标记时运行：`OPENCODE`、`OPENCODE_SESSION_ID`、`OPENCODE_PID`、`AI_AGENT=opencode`。`codex-assisted-by` 只在检测到 Codex 标记时运行：`CODEX_THREAD_ID`、`CODEX_SESSION_ID`、`CODEX_CI`。`claude-assisted-by` 只在检测到 Claude Code 标记时运行：`CLAUDE_CODE_CHILD_SESSION`、`CLAUDECODE`。其他环境直接跳过。
+2. 分别读取 `OPENCODE_MODEL`、`CODEX_MODEL`：去掉首尾空白，并把空白、`:` 和其他控制字符替换为 `-`。变量不存在、为空或只有空白时，只写 `Assisted-by: OpenCode` / `Assisted-by: Codex`，不写 model。`claude-assisted-by` 不读取任何 model 变量：Claude Code 无法可靠确定当前使用的模型，因此始终只写 `Assisted-by: Claude Code`。
 3. 不读取通用的 `AGENT_MODEL`。旧的 `add-assisted-by` hook 已在 0.6.0 中移除；OpenCode 和 Codex 的插件需要分别注入 `OPENCODE_MODEL` 和 `CODEX_MODEL`。
-4. harness 名称保留原始大小写（`OpenCode`、`Codex`）。比较 harness 时先做归一化：去掉首尾空白、整体转小写、连续空白替换为 `_`。
+4. harness 名称保留原始大小写（`OpenCode`、`Codex`、`Claude Code`）。比较 harness 时先做归一化：去掉首尾空白、整体转小写、连续空白替换为 `_`。
 5. 已有同 harness 的 `Assisted-by` 时：
    - 已带 model：保持原值，不改写。
    - 缺 model：如果当前环境提供了 model，则补全成 `<harness>:<model>`；否则保持 `<harness>`。
@@ -62,16 +66,16 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 7. 只处理提交信息末尾的 trailer block；正文中的同名行不算。`git commit --trailer` 的值在 `prepare-commit-msg` 之前已写入 message 文件，因此同样会被识别。保留其他 trailer 和行尾格式；`---` 分隔线之后的内容不会修改。
 8. 嵌套环境（例如 OpenCode 中调用 Codex）同时存在多种环境标记时，两个 hook 各自添加自己的 `Assisted-by`，各带各的 model，互不覆盖。
 
-如果同时使用 `validate-assisted-by --format agent-model`，而当前环境取不到对应的 `OPENCODE_MODEL`/`CODEX_MODEL`，生成的 `Assisted-by: <harness>` 会被 `agent-model` 校验拒绝；此时需要安装对应插件注入 model 变量，或改用 `freeform`。
+如果同时使用 `validate-assisted-by --format agent-model`，而当前环境取不到对应的 `OPENCODE_MODEL`/`CODEX_MODEL`，生成的 `Assisted-by: <harness>` 会被 `agent-model` 校验拒绝；此时需要安装对应插件注入 model 变量，或改用 `freeform`。`claude-assisted-by` 生成的 `Assisted-by: Claude Code` 不带 model，使用 `--format agent-model` 时同样需要改用 `freeform`（默认）。
 
-## opencode-assisted-role 和 codex-assisted-role
+## opencode-assisted-role、codex-assisted-role 和 claude-assisted-role
 
-在对应的 agent 环境中，分别把 `OPENCODE_ROLE`、`CODEX_ROLE` 写入提交信息的 `Assisted-Role` trailer。
+在对应的 agent 环境中，分别把 `OPENCODE_ROLE`、`CODEX_ROLE`、`CLAUDE_ROLE` 写入提交信息的 `Assisted-Role` trailer。
 
 ### 行为
 
-1. `opencode-assisted-role` 只在检测到 OpenCode 环境标记时运行；`codex-assisted-role` 只在检测到 Codex 环境标记时运行。其他环境直接跳过。
-2. 分别读取 `OPENCODE_ROLE`、`CODEX_ROLE` 并去掉首尾空白。变量不存在、为空、只有空白或值包含换行和其他控制字符时跳过，不修改提交信息。
+1. `opencode-assisted-role` 只在检测到 OpenCode 环境标记时运行；`codex-assisted-role` 只在检测到 Codex 环境标记时运行；`claude-assisted-role` 只在检测到 Claude Code 环境标记时运行。其他环境直接跳过。
+2. 分别读取 `OPENCODE_ROLE`、`CODEX_ROLE`、`CLAUDE_ROLE` 并去掉首尾空白。变量不存在、为空、只有空白或值包含换行和其他控制字符时跳过，不修改提交信息。
 3. 解析提交信息末尾的 trailer 块，查找 `Assisted-Role`（键名大小写不敏感）。比较 role 时使用归一化规则：去掉首尾空白、整体转小写、连续空白替换为 `_`。
 4. 去重与追加规则：
    - 没有 `Assisted-Role`：追加 `Assisted-Role: <role>`。
@@ -80,7 +84,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 5. 只修改或追加 `Assisted-Role`，保留其他 trailer、正文和行尾格式。正文中的同名行不算 trailer；`---` 分隔线之后的内容不会修改。
 6. 以提交信息文件为准判断；`git commit --trailer` 的值在 `prepare-commit-msg` 之前已写入该文件，因此同样会被识别。
 
-对应的变量由 agent 侧的 `shell-env` 插件注入：OpenCode 注入 `OPENCODE_MODEL` 和 `OPENCODE_ROLE`，Codex 注入 `CODEX_MODEL` 和 `CODEX_ROLE`。嵌套环境中两种标记和变量可以同时存在，两个 role hook 会各自追加自己的 role。
+对应的变量由 agent 侧的插件注入：OpenCode 的 `shell-env` 插件注入 `OPENCODE_MODEL` 和 `OPENCODE_ROLE`，Codex 的 `shell-env` 插件注入 `CODEX_MODEL` 和 `CODEX_ROLE`，Claude 的 `subagent-role-env` 插件注入 `CLAUDE_ROLE`（在 subagent 及 `claude --agent` 启动的主会话中）。嵌套环境中多种标记和变量可以同时存在，各个 role hook 会各自追加自己的 role。
 
 所有注入 hook 都在 `prepare-commit-msg` 阶段，分别只负责自己的 trailer，互不依赖、互不覆盖；pre-commit 在同一 stage 内按 `.pre-commit-config.yaml` 的列出顺序执行，先列出哪个都可以。
 
@@ -116,7 +120,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 1. 从环境变量判断是否处于代理（agent）环境中；没有命中任何标记时，直接通过。
 2. 命中后，用 `git interpret-trailers --parse` 解析提交信息末尾的 trailer 块，必须至少存在一个 `Assisted-by`。
 3. 所有 `Assisted-by` trailer 的值都必须符合当前 `--format`；否则以非零状态码报错，阻止创建 commit。
-4. 不注入、不修改提交信息。需要自动补 trailer 时，可以启用同仓库的 `opencode-assisted-by`、`codex-assisted-by`。
+4. 不注入、不修改提交信息。需要自动补 trailer 时，可以启用同仓库的 `opencode-assisted-by`、`codex-assisted-by`、`claude-assisted-by`。
 
 `commit-msg` 阶段会在 commit 对象创建前拿到最终提交信息，普通 commit、`--amend`、非 fast-forward merge 都会经过它。`git commit --trailer` 传入的 trailer 也会出现在这里参与校验。
 
@@ -142,7 +146,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 - 环境变量可能被清理、容器或 SSH 隔离，也可能在 tmux、IDE 终端、嵌套 agent 中残留；检测到标记只能说明“很可能处于 agent 环境”，不是身份证明。
 - 多个 agent 同时命中时采用“或”判断并全部报告，不会推断具体是哪一个 agent 发起了这次提交。
 - 没有命中标记时不会校验已有 trailer 的格式；这是有意的：人工提交不需要 `Assisted-by`。
-- 需要自动补全时，可配合 `opencode-assisted-by`、`codex-assisted-by` 使用，由它们负责在缺失时注入，再由本 hook 校验最终格式。
+- 需要自动补全时，可配合 `opencode-assisted-by`、`codex-assisted-by`、`claude-assisted-by` 使用，由它们负责在缺失时注入，再由本 hook 校验最终格式。
 
 ## validate-assisted-role-owners
 
@@ -201,7 +205,7 @@ re:^tests/.*\.py$ @opencode/build
 - `.agents/CODEOWNERS` 从工作区读取；如果同一次提交修改了该文件，校验看到的是修改后的内容。
 - `git commit --amend` 检查的是当前 index 相对 `HEAD` 的改动。
 - 没有 `Assisted-Role` 或没有 `.agents/CODEOWNERS` 时按设计放行。
-- `Assisted-Role` 由 OpenCode/Codex 的 `shell-env` 插件注入，也可手动写入；`validate-assisted-role-owners` 只检查 `@harness/role` 是否在 CODEOWNERS 中有效，不验证该 role 是否由当前环境真实产生。
+- `Assisted-Role` 由 OpenCode/Codex 的 `shell-env` 插件或 Claude 的 `subagent-role-env` 插件注入，也可手动写入；`validate-assisted-role-owners` 只检查 `@harness/role` 是否在 CODEOWNERS 中有效，不验证该 role 是否由当前环境真实产生。
 - 只检查 `commit-msg` 阶段可见的本地提交。
 
 ## 结构
@@ -215,16 +219,20 @@ re:^tests/.*\.py$ @opencode/build
 │   ├── common/                       # 多个 hook 共享的代码
 │   ├── opencode_assisted_by/         # 每个 hook 一个子包
 │   ├── codex_assisted_by/
+│   ├── claude_assisted_by/
 │   ├── opencode_assisted_role/
 │   ├── codex_assisted_role/
+│   ├── claude_assisted_role/
 │   ├── validate_assisted_by/
 │   └── validate_assisted_role_owners/
 └── tests/
     ├── common/
     ├── opencode_assisted_by/
     ├── codex_assisted_by/
+    ├── claude_assisted_by/
     ├── opencode_assisted_role/
     ├── codex_assisted_role/
+    ├── claude_assisted_role/
     ├── validate_assisted_by/
     └── validate_assisted_role_owners/
 ```

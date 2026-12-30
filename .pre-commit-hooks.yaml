@@ -10,6 +10,12 @@
   language: python
   stages: [prepare-commit-msg]
   pass_filenames: true
+- id: claude-assisted-by
+  name: add Assisted-by trailer for Claude Code agents
+  entry: claude-assisted-by
+  language: python
+  stages: [prepare-commit-msg]
+  pass_filenames: true
 - id: opencode-assisted-role
   name: add Assisted-Role trailer for OpenCode agents
   entry: opencode-assisted-role
@@ -19,6 +25,12 @@
 - id: codex-assisted-role
   name: add Assisted-Role trailer for Codex agents
   entry: codex-assisted-role
+  language: python
+  stages: [prepare-commit-msg]
+  pass_filenames: true
+- id: claude-assisted-role
+  name: add Assisted-Role trailer for Claude Code agents
+  entry: claude-assisted-role
   language: python
   stages: [prepare-commit-msg]
   pass_filenames: true

@@ -102,6 +102,11 @@ def detect_agents(env: Mapping[str, str]) -> list[DetectedAgent]:
     ]
 
 
+def is_claude_agent(env: Mapping[str, str]) -> bool:
+    """Return whether any Claude Code runtime marker is present."""
+    return any(agent.name == "Claude Code" for agent in detect_agents(env))
+
+
 def is_opencode_agent(env: Mapping[str, str]) -> bool:
     """Return whether any OpenCode runtime marker is present."""
     return any(agent.name == "OpenCode" for agent in detect_agents(env))

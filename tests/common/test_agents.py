@@ -4,6 +4,7 @@ import pytest
 
 from pre_commit_hooks.common.agents import (
     detect_agents,
+    is_claude_agent,
     is_codex_agent,
     is_opencode_agent,
 )
@@ -82,6 +83,24 @@ def test_all_detected_agents_are_reported_in_registry_order():
         "DSH",
     ]
     assert detected[0].markers == ("CLAUDECODE",)
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"CLAUDE_CODE_CHILD_SESSION": "1"},
+        {"CLAUDECODE": "1"},
+    ],
+)
+def test_is_claude_agent_accepts_claude_markers(env):
+    assert is_claude_agent(env)
+
+
+def test_is_claude_agent_rejects_other_environments():
+    assert not is_claude_agent({})
+    assert not is_claude_agent({"CODEX_CI": "1"})
+    assert not is_claude_agent({"OPENCODE": "1"})
+    assert not is_claude_agent({"CLAUDECODE": "0"})
 
 
 @pytest.mark.parametrize(
