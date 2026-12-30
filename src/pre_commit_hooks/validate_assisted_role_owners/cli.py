@@ -147,19 +147,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not harnesses:
         _error("missing harness in Assisted-by trailer")
         return _EXIT_INVALID
-    if len(harnesses) > 1:
-        _error(
-            "ambiguous Assisted-by harnesses: "
-            + ", ".join(sorted(harnesses))
-        )
-        return _EXIT_INVALID
-    identities = [agent_identity(harnesses[0], role) for role in roles]
 
     known = known_owner_ids(rules)
-    unknown = [identity for identity in identities if identity not in known]
-    if unknown:
-        for identity in unknown:
-            _error(f"unauthorized agent: @{identity}")
+    candidates_by_role: list[list[str]] = []
+    unauthorized = False
+    for role in roles:
+        candidates = [agent_identity(harness, role) for harness in harnesses]
+        candidates_by_role.append(candidates)
+        if not any(identity in known for identity in candidates):
+            _error(
+                "unauthorized agent: "
+                + " or ".join(f"@{identity}" for identity in candidates)
+            )
+            unauthorized = True
+    if unauthorized:
         return _EXIT_INVALID
 
     try:
@@ -168,14 +169,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         _error(str(exc))
         return _EXIT_ERROR
 
-    failures: list[tuple[str, str]] = []
+    failures: list[str] = []
     for path in staged_paths:
         owners = owners_for_path(rules, path)
-        for identity in identities:
-            if identity not in owners:
-                failures.append((path, identity))
+        for candidates in candidates_by_role:
+            if any(identity in owners for identity in candidates):
+                continue
+            failures.append(
+                f'file "{path}" is not allowed for agent '
+                + " or ".join(f'"@{identity}"' for identity in candidates)
+            )
     if failures:
-        for path, identity in failures:
-            _error(f'file "{path}" is not allowed for agent "@{identity}"')
+        for failure in failures:
+            _error(failure)
         return _EXIT_INVALID
     return _EXIT_OK

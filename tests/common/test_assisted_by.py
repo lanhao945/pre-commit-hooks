@@ -56,33 +56,78 @@ def test_ensure_assisted_by_adds_trailer_when_missing(tmp_path):
     )
 
 
-def test_ensure_assisted_by_skips_complete_value(tmp_path):
+def test_ensure_assisted_by_adds_harness_only_without_model(tmp_path):
+    path = write_message(tmp_path, "feat: x\n")
+    assert ensure_assisted_by(path, "OpenCode", None) is True
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: OpenCode\n"
+    )
+
+
+def test_ensure_assisted_by_skips_complete_same_harness(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: OpenCode:old-model\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is False
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: OpenCode:old-model\n"
+    )
+
+
+def test_ensure_assisted_by_completes_missing_model_for_same_harness(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: OpenCode\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: OpenCode:deepseek-flash\n"
+    )
+
+
+def test_ensure_assisted_by_completes_empty_model_for_same_harness(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: OpenCode:\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: OpenCode:deepseek-flash\n"
+    )
+
+
+def test_ensure_assisted_by_harness_comparison_is_normalized(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nassisted-by: opencode\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nassisted-by: opencode:deepseek-flash\n"
+    )
+
+
+def test_ensure_assisted_by_preserves_other_harness_and_appends_new(tmp_path):
     path = write_message(
         tmp_path,
         "feat: x\n\nAssisted-by: Codex:gpt-5\n",
     )
-    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is False
+    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
     assert path.read_text(encoding="utf-8") == (
         "feat: x\n\nAssisted-by: Codex:gpt-5\n"
+        "Assisted-by: OpenCode:deepseek-flash\n"
     )
 
 
-def test_ensure_assisted_by_completes_existing_agent_prefix(tmp_path):
+def test_ensure_assisted_by_preserves_other_harness_without_model(tmp_path):
     path = write_message(
         tmp_path,
-        "feat: x\n\nAssisted-by: Claude Code\n",
+        "feat: x\n\nAssisted-by: Codex:gpt-5\n",
     )
-    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
+    assert ensure_assisted_by(path, "OpenCode", None) is True
     assert path.read_text(encoding="utf-8") == (
-        "feat: x\n\nAssisted-by: Claude Code:deepseek-flash\n"
-    )
-
-
-def test_ensure_assisted_by_fills_empty_value_with_harness(tmp_path):
-    path = write_message(tmp_path, "feat: x\n\nAssisted-by:\n")
-    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
-    assert path.read_text(encoding="utf-8") == (
-        "feat: x\n\nAssisted-by: OpenCode:deepseek-flash\n"
+        "feat: x\n\nAssisted-by: Codex:gpt-5\nAssisted-by: OpenCode\n"
     )
 
 
@@ -94,36 +139,21 @@ def test_ensure_assisted_by_handles_mixed_multiple_trailers(tmp_path):
     )
     assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
     assert path.read_text(encoding="utf-8") == (
-        "feat: x\n\nAssisted-by: Foo:deepseek-flash\nCo-Authored-By: A\n"
+        "feat: x\n\nAssisted-by: Foo\nCo-Authored-By: A\n"
         "assisted-by: Codex:gpt-5\n"
+        "Assisted-by: OpenCode:deepseek-flash\n"
     )
 
 
-def test_ensure_assisted_by_without_model_adds_harness_only(tmp_path):
-    path = write_message(tmp_path, "feat: x\n")
-    assert ensure_assisted_by(path, "OpenCode", None) is True
-    assert path.read_text(encoding="utf-8") == (
-        "feat: x\n\nAssisted-by: OpenCode\n"
+def test_ensure_assisted_by_completes_all_matching_entries(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: OpenCode\nAssisted-by: OpenCode:\n",
     )
-
-
-def test_ensure_assisted_by_without_model_keeps_agent_only_value(tmp_path):
-    path = write_message(tmp_path, "feat: x\n\nAssisted-by: Foo\n")
-    assert ensure_assisted_by(path, "OpenCode", None) is False
-    assert path.read_text(encoding="utf-8") == "feat: x\n\nAssisted-by: Foo\n"
-
-
-def test_ensure_assisted_by_without_model_removes_trailing_colon(tmp_path):
-    path = write_message(tmp_path, "feat: x\n\nAssisted-by: Foo:\n")
-    assert ensure_assisted_by(path, "OpenCode", None) is True
-    assert path.read_text(encoding="utf-8") == "feat: x\n\nAssisted-by: Foo\n"
-
-
-def test_ensure_assisted_by_without_model_fills_empty_value(tmp_path):
-    path = write_message(tmp_path, "feat: x\n\nAssisted-by:\n")
-    assert ensure_assisted_by(path, "OpenCode", None) is True
+    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
     assert path.read_text(encoding="utf-8") == (
-        "feat: x\n\nAssisted-by: OpenCode\n"
+        "feat: x\n\nAssisted-by: OpenCode:deepseek-flash\n"
+        "Assisted-by: OpenCode:deepseek-flash\n"
     )
 
 
@@ -144,9 +174,21 @@ def test_ensure_assisted_by_does_not_touch_content_after_divider(tmp_path):
         tmp_path,
         "feat: x\n\nAssisted-by: Foo\n---\nAssisted-by: Bar\n",
     )
-    assert ensure_assisted_by(path, "OpenCode", "model") is True
+    assert ensure_assisted_by(path, "Foo", "model") is True
     assert path.read_text(encoding="utf-8") == (
         "feat: x\n\nAssisted-by: Foo:model\n---\nAssisted-by: Bar\n"
+    )
+
+
+def test_ensure_assisted_by_appends_before_divider(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\n\nAssisted-by: Foo\n---\nAssisted-by: Bar\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "model") is True
+    assert path.read_text(encoding="utf-8") == (
+        "feat: x\n\nAssisted-by: Foo\nAssisted-by: OpenCode:model\n"
+        "---\nAssisted-by: Bar\n"
     )
 
 
@@ -155,19 +197,30 @@ def test_ensure_assisted_by_preserves_crlf_on_completion(tmp_path):
         tmp_path,
         "feat: x\r\n\r\nAssisted-by: Foo\r\n",
     )
-    assert ensure_assisted_by(path, "OpenCode", "model") is True
+    assert ensure_assisted_by(path, "Foo", "model") is True
     assert path.read_bytes().decode("utf-8") == (
         "feat: x\r\n\r\nAssisted-by: Foo:model\r\n"
     )
 
 
-def test_ensure_assisted_by_preserves_comments_after_existing_trailer(tmp_path):
+def test_ensure_assisted_by_preserves_crlf_on_append(tmp_path):
+    path = write_message(
+        tmp_path,
+        "feat: x\r\n\r\nAssisted-by: Foo\r\n",
+    )
+    assert ensure_assisted_by(path, "OpenCode", "model") is True
+    assert path.read_bytes().decode("utf-8") == (
+        "feat: x\r\n\r\nAssisted-by: Foo\r\nAssisted-by: OpenCode:model\r\n"
+    )
+
+
+def test_ensure_assisted_by_preserves_comments_when_completing(tmp_path):
     path = write_message(
         tmp_path,
         "feat: x\n\n# comment here\nAssisted-by: Foo\n\n"
         "# Please enter the commit message\n",
     )
-    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
+    assert ensure_assisted_by(path, "Foo", "deepseek-flash") is True
     assert path.read_text(encoding="utf-8") == (
         "feat: x\n\n# comment here\nAssisted-by: Foo:deepseek-flash\n\n"
         "# Please enter the commit message\n"
@@ -186,12 +239,13 @@ def test_ensure_assisted_by_inserts_before_trailing_comments(tmp_path):
     )
 
 
-def test_ensure_assisted_by_keeps_other_invalid_shapes(tmp_path):
+def test_ensure_assisted_by_keeps_other_invalid_shapes_and_appends(tmp_path):
     path = write_message(
         tmp_path,
         "feat: x\n\nAssisted-by: Foo:Bar Baz\n",
     )
-    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is False
+    assert ensure_assisted_by(path, "OpenCode", "deepseek-flash") is True
     assert path.read_text(encoding="utf-8") == (
         "feat: x\n\nAssisted-by: Foo:Bar Baz\n"
+        "Assisted-by: OpenCode:deepseek-flash\n"
     )

@@ -1,12 +1,24 @@
-- id: add-assisted-by
-  name: add Assisted-by trailer
-  entry: add-assisted-by
+- id: opencode-assisted-by
+  name: add Assisted-by trailer for OpenCode agents
+  entry: opencode-assisted-by
+  language: python
+  stages: [prepare-commit-msg]
+  pass_filenames: true
+- id: codex-assisted-by
+  name: add Assisted-by trailer for Codex agents
+  entry: codex-assisted-by
   language: python
   stages: [prepare-commit-msg]
   pass_filenames: true
 - id: opencode-assisted-role
   name: add Assisted-Role trailer for OpenCode agents
   entry: opencode-assisted-role
+  language: python
+  stages: [prepare-commit-msg]
+  pass_filenames: true
+- id: codex-assisted-role
+  name: add Assisted-Role trailer for Codex agents
+  entry: codex-assisted-role
   language: python
   stages: [prepare-commit-msg]
   pass_filenames: true

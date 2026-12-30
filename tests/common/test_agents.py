@@ -4,8 +4,8 @@ import pytest
 
 from pre_commit_hooks.common.agents import (
     detect_agents,
+    is_codex_agent,
     is_opencode_agent,
-    primary_harness_name,
 )
 
 
@@ -84,18 +84,6 @@ def test_all_detected_agents_are_reported_in_registry_order():
     assert detected[0].markers == ("CLAUDECODE",)
 
 
-def test_primary_harness_name_uses_first_detected_agent():
-    assert primary_harness_name({"CODEX_CI": "1", "OPENCODE": "1"}) == "OpenCode"
-
-
-def test_primary_harness_name_preserves_dsh():
-    assert primary_harness_name({"DSH_SHELL": "1"}) == "DSH"
-
-
-def test_primary_harness_name_is_none_without_agent_markers():
-    assert primary_harness_name({}) is None
-
-
 @pytest.mark.parametrize(
     "env",
     [
@@ -113,3 +101,21 @@ def test_is_opencode_agent_rejects_other_environments():
     assert not is_opencode_agent({})
     assert not is_opencode_agent({"CODEX_CI": "1"})
     assert not is_opencode_agent({"AI_AGENT": "not-opencode"})
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"CODEX_THREAD_ID": "thread-1"},
+        {"CODEX_SESSION_ID": "session-1"},
+        {"CODEX_CI": "1"},
+    ],
+)
+def test_is_codex_agent_accepts_codex_markers(env):
+    assert is_codex_agent(env)
+
+
+def test_is_codex_agent_rejects_other_environments():
+    assert not is_codex_agent({})
+    assert not is_codex_agent({"OPENCODE": "1"})
+    assert not is_codex_agent({"CODEX_CI": "false"})

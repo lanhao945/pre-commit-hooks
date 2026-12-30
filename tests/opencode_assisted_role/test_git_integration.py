@@ -24,7 +24,10 @@ def clean_env() -> dict[str, str]:
     for marker in MARKERS:
         env.pop(marker.variable, None)
     env.pop("AGENT_MODEL", None)
-    env.pop("OPENCODE_AGENT", None)
+    env.pop("OPENCODE_MODEL", None)
+    env.pop("CODEX_MODEL", None)
+    env.pop("OPENCODE_ROLE", None)
+    env.pop("CODEX_ROLE", None)
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(SRC_DIR), env.get("PYTHONPATH", "")) if part
     )
@@ -80,7 +83,7 @@ def head_message(repo, env):
 
 
 def opencode_env(env, agent="build"):
-    return {**env, "OPENCODE": "1", "OPENCODE_AGENT": agent}
+    return {**env, "OPENCODE": "1", "OPENCODE_ROLE": agent}
 
 
 def test_commit_message_gets_assisted_role(tmp_path):
@@ -91,7 +94,7 @@ def test_commit_message_gets_assisted_role(tmp_path):
     assert head_message(repo, env) == "feat: add a\n\nAssisted-Role: build"
 
 
-def test_existing_trailer_argument_is_preserved(tmp_path):
+def test_existing_different_trailer_argument_is_preserved(tmp_path):
     repo, env = init_repo(tmp_path)
     make_change(repo)
     result = commit(
@@ -104,8 +107,26 @@ def test_existing_trailer_argument_is_preserved(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     message = head_message(repo, env)
+    assert message.count("Assisted-Role:") == 2
+    assert "Assisted-Role: reviewer" in message
+    assert "Assisted-Role: build" in message
+
+
+def test_existing_same_trailer_argument_is_deduplicated(tmp_path):
+    repo, env = init_repo(tmp_path)
+    make_change(repo)
+    result = commit(
+        repo,
+        opencode_env(env),
+        "-m",
+        "feat: add a",
+        "--trailer",
+        "Assisted-Role: build",
+    )
+    assert result.returncode == 0, result.stderr
+    message = head_message(repo, env)
     assert message.count("Assisted-Role:") == 1
-    assert message.endswith("Assisted-Role: reviewer")
+    assert message.endswith("Assisted-Role: build")
 
 
 def test_other_trailer_argument_is_preserved(tmp_path):
@@ -137,7 +158,7 @@ def test_no_opencode_agent_environment_is_skipped(tmp_path):
 def test_non_opencode_environment_is_skipped(tmp_path):
     repo, env = init_repo(tmp_path)
     make_change(repo)
-    result = commit(repo, {**env, "OPENCODE_AGENT": "build"}, "-m", "feat: add a")
+    result = commit(repo, {**env, "OPENCODE_ROLE": "build"}, "-m", "feat: add a")
     assert result.returncode == 0, result.stderr
     assert head_message(repo, env) == "feat: add a"
 
@@ -146,12 +167,12 @@ def test_non_opencode_environment_is_skipped(tmp_path):
     "modules",
     [
         (
-            "pre_commit_hooks.add_assisted_by",
+            "pre_commit_hooks.opencode_assisted_by",
             "pre_commit_hooks.opencode_assisted_role",
         ),
         (
             "pre_commit_hooks.opencode_assisted_role",
-            "pre_commit_hooks.add_assisted_by",
+            "pre_commit_hooks.opencode_assisted_by",
         ),
     ],
 )
@@ -160,7 +181,7 @@ def test_both_injection_hooks_coexist(tmp_path, modules):
     make_change(repo)
     agent_env = {
         **opencode_env(env),
-        "AGENT_MODEL": "deepseek-flash",
+        "OPENCODE_MODEL": "deepseek-flash",
     }
     result = commit(repo, agent_env, "-m", "feat: add a")
     assert result.returncode == 0, result.stderr

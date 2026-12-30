@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .identity import normalize_identity_part
 from .trailers import (
     append_trailer,
     parse_trailers,
@@ -39,23 +40,40 @@ def _complete_value(value: str, harness: str, model: str | None) -> str:
     return prefix
 
 
+def _harness_part(value: str) -> str:
+    return value.split(":", 1)[0].strip()
+
+
+def _matches_harness(value: str, harness: str) -> bool:
+    return normalize_identity_part(_harness_part(value)) == normalize_identity_part(
+        harness
+    )
+
+
 def ensure_assisted_by(
     message_file: Path,
     harness: str,
     model: str | None,
 ) -> bool:
-    """Add or complete Assisted-by trailers in message_file."""
+    """Add or complete the Assisted-by trailer for a single harness."""
     trailers = parse_trailers(message_file)
     assisted_by = [
         trailer for trailer in trailers if trailer.token.lower() == "assisted-by"
     ]
-    if not assisted_by:
+    values = [trailer.value for trailer in assisted_by]
+    new_values: list[str] = []
+    harness_present = False
+    for value in values:
+        if _matches_harness(value, harness):
+            harness_present = True
+            new_values.append(_complete_value(value, harness, model))
+        else:
+            new_values.append(value)
+    changed = False
+    if new_values != values:
+        rewrite_trailer_values(message_file, "Assisted-by", new_values)
+        changed = True
+    if not harness_present:
         append_trailer(message_file, "Assisted-by", format_assisted_by(harness, model))
-        return True
-    new_values = [
-        _complete_value(trailer.value, harness, model) for trailer in assisted_by
-    ]
-    if new_values == [trailer.value for trailer in assisted_by]:
-        return False
-    rewrite_trailer_values(message_file, "Assisted-by", new_values)
-    return True
+        changed = True
+    return changed

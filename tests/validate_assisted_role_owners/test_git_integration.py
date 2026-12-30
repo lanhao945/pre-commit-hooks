@@ -24,7 +24,10 @@ def clean_env() -> dict[str, str]:
     for marker in MARKERS:
         env.pop(marker.variable, None)
     env.pop("AGENT_MODEL", None)
-    env.pop("OPENCODE_AGENT", None)
+    env.pop("OPENCODE_MODEL", None)
+    env.pop("CODEX_MODEL", None)
+    env.pop("OPENCODE_ROLE", None)
+    env.pop("CODEX_ROLE", None)
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(SRC_DIR), env.get("PYTHONPATH", "")) if part
     )
@@ -66,6 +69,7 @@ def init_repo(
     owners="/src/ @opencode/build\n",
     *,
     role_injector=False,
+    prepare_modules=None,
 ):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -76,12 +80,16 @@ def init_repo(
     (repo / "README.md").write_text("init\n", encoding="utf-8")
     if owners is not None:
         write_owners(repo, owners)
-    if role_injector:
+    if role_injector and prepare_modules is None:
+        prepare_modules = (
+            "pre_commit_hooks.opencode_assisted_by",
+            "pre_commit_hooks.opencode_assisted_role",
+        )
+    if prepare_modules is not None:
         install_hook(
             repo,
             "prepare-commit-msg",
-            "pre_commit_hooks.add_assisted_by",
-            "pre_commit_hooks.opencode_assisted_role",
+            *prepare_modules,
         )
     install_hook(
         repo,
@@ -240,8 +248,8 @@ def test_role_injected_by_prepare_hook_is_checked(tmp_path):
     build_env = {
         **env,
         "OPENCODE": "1",
-        "AGENT_MODEL": "deepseek-flash",
-        "OPENCODE_AGENT": "build",
+        "OPENCODE_MODEL": "deepseek-flash",
+        "OPENCODE_ROLE": "build",
     }
     result = commit(repo, build_env, "-m", "feat: add a")
     assert result.returncode == 0, result.stderr
@@ -253,8 +261,8 @@ def test_role_injected_by_prepare_hook_is_checked(tmp_path):
     explore_env = {
         **env,
         "OPENCODE": "1",
-        "AGENT_MODEL": "deepseek-flash",
-        "OPENCODE_AGENT": "explore",
+        "OPENCODE_MODEL": "deepseek-flash",
+        "OPENCODE_ROLE": "explore",
     }
     result = commit(repo, explore_env, "-m", "feat: add b")
     assert result.returncode != 0
@@ -262,3 +270,33 @@ def test_role_injected_by_prepare_hook_is_checked(tmp_path):
         'file "src/b.py" is not allowed for agent "@opencode/explore"'
         in result.stderr
     )
+
+
+def test_nested_harnesses_and_roles_are_checked(tmp_path):
+    repo, env = init_repo(
+        tmp_path,
+        "/src/ @opencode/build @codex/researcher\n",
+        prepare_modules=(
+            "pre_commit_hooks.opencode_assisted_by",
+            "pre_commit_hooks.codex_assisted_by",
+            "pre_commit_hooks.opencode_assisted_role",
+            "pre_commit_hooks.codex_assisted_role",
+        ),
+    )
+    make_change(repo, "src/a.py")
+    nested_env = {
+        **env,
+        "OPENCODE": "1",
+        "OPENCODE_MODEL": "opencode-model",
+        "OPENCODE_ROLE": "build",
+        "CODEX_CI": "1",
+        "CODEX_MODEL": "codex-model",
+        "CODEX_ROLE": "researcher",
+    }
+    result = commit(repo, nested_env, "-m", "feat: nested")
+    assert result.returncode == 0, result.stderr
+    message = head_message(repo, env)
+    assert "Assisted-by: OpenCode:opencode-model" in message
+    assert "Assisted-by: Codex:codex-model" in message
+    assert "Assisted-Role: build" in message
+    assert "Assisted-Role: researcher" in message

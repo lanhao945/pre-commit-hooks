@@ -9,18 +9,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..common.agents import is_opencode_agent
+from ..common.assisted_role import ensure_assisted_role
 from ..common.trailers import (
     TrailerParseError,
     TrailerUpdateError,
-    append_trailer,
-    parse_trailers,
 )
 
 _PROGRAM = "opencode-assisted-role"
 _EXIT_OK = 0
 _EXIT_ERROR = 2
-_AGENT_ENV = "OPENCODE_AGENT"
-_TRAILER_TOKEN = "Assisted-Role"
+_ROLE_ENV = "OPENCODE_ROLE"
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -51,17 +49,11 @@ def main(
     agent_env = os.environ if env is None else env
     if not is_opencode_agent(agent_env):
         return _EXIT_OK
-    agent = agent_env.get(_AGENT_ENV, "").strip()
-    if not agent or any(ord(char) < 32 for char in agent):
+    role = agent_env.get(_ROLE_ENV, "").strip()
+    if not role or any(ord(char) < 32 for char in role):
         return _EXIT_OK
     try:
-        trailers = parse_trailers(args.message_file)
-        if any(
-            trailer.token.lower() == _TRAILER_TOKEN.lower()
-            for trailer in trailers
-        ):
-            return _EXIT_OK
-        append_trailer(args.message_file, _TRAILER_TOKEN, agent)
+        ensure_assisted_role(args.message_file, role)
     except (TrailerParseError, TrailerUpdateError) as exc:
         _error(str(exc))
         return _EXIT_ERROR

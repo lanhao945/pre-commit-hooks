@@ -102,14 +102,11 @@ def detect_agents(env: Mapping[str, str]) -> list[DetectedAgent]:
     ]
 
 
-def primary_harness_name(env: Mapping[str, str]) -> str | None:
-    """Return the detected harness name used in Assisted-by for the shell."""
-    detected = detect_agents(env)
-    if not detected:
-        return None
-    return detected[0].name
-
-
 def is_opencode_agent(env: Mapping[str, str]) -> bool:
     """Return whether any OpenCode runtime marker is present."""
     return any(agent.name == "OpenCode" for agent in detect_agents(env))
+
+
+def is_codex_agent(env: Mapping[str, str]) -> bool:
+    """Return whether any Codex runtime marker is present."""
+    return any(agent.name == "Codex" for agent in detect_agents(env))

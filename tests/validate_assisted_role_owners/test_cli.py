@@ -261,7 +261,7 @@ def test_missing_harness_fails(tmp_path, monkeypatch, capsys):
     assert "missing harness in Assisted-by trailer" in captured.err
 
 
-def test_ambiguous_harnesses_fail(tmp_path, monkeypatch, capsys):
+def test_multiple_harnesses_pass_when_any_matching_owner(tmp_path, monkeypatch):
     message = trailer_message(
         tmp_path,
         "Assisted-by: OpenCode:deepseek-flash",
@@ -271,9 +271,111 @@ def test_ambiguous_harnesses_fail(tmp_path, monkeypatch, capsys):
     root = tmp_path / "repo"
     write_owners(root, "/src/ @opencode/build\n")
     configure(monkeypatch, root, ["src/a.py"])
+    assert cli.main([str(message)]) == 0
+
+    write_owners(root, "/src/ @codex/build\n")
+    assert cli.main([str(message)]) == 0
+
+
+def test_multiple_harnesses_fail_when_no_matching_owner(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    message = trailer_message(
+        tmp_path,
+        "Assisted-by: OpenCode:deepseek-flash",
+        "Assisted-by: Codex:gpt-5",
+        "Assisted-Role: build",
+    )
+    root = tmp_path / "repo"
+    write_owners(root, "/docs/ @opencode/build\n")
+    configure(monkeypatch, root, ["src/a.py"])
     assert cli.main([str(message)]) == 1
     captured = capsys.readouterr()
-    assert "ambiguous Assisted-by harnesses: codex, opencode" in captured.err
+    assert (
+        'file "src/a.py" is not allowed for agent '
+        '"@opencode/build" or "@codex/build"'
+        in captured.err
+    )
+
+
+def test_multiple_harnesses_unauthorized_role_fails(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    message = trailer_message(
+        tmp_path,
+        "Assisted-by: OpenCode:deepseek-flash",
+        "Assisted-by: Codex:gpt-5",
+        "Assisted-Role: reviewer",
+    )
+    root = tmp_path / "repo"
+    write_owners(root, "/src/ @opencode/build\n")
+    configure(monkeypatch, root, ["src/a.py"])
+    assert cli.main([str(message)]) == 1
+    captured = capsys.readouterr()
+    assert (
+        "unauthorized agent: @opencode/reviewer or @codex/reviewer"
+        in captured.err
+    )
+
+
+def test_multiple_roles_can_match_different_harnesses(tmp_path, monkeypatch):
+    message = trailer_message(
+        tmp_path,
+        "Assisted-by: OpenCode:deepseek-flash",
+        "Assisted-by: Codex:gpt-5",
+        "Assisted-Role: build",
+        "Assisted-Role: researcher",
+    )
+    root = tmp_path / "repo"
+    write_owners(root, "/src/ @opencode/build @codex/researcher\n")
+    configure(monkeypatch, root, ["src/a.py"])
+    assert cli.main([str(message)]) == 0
+
+
+def test_multiple_roles_unauthorized_when_role_has_no_harness_owner(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    message = trailer_message(
+        tmp_path,
+        "Assisted-by: OpenCode:deepseek-flash",
+        "Assisted-by: Codex:gpt-5",
+        "Assisted-Role: build",
+        "Assisted-Role: researcher",
+    )
+    root = tmp_path / "repo"
+    write_owners(root, "/src/ @opencode/build\n")
+    configure(monkeypatch, root, ["src/a.py"])
+    assert cli.main([str(message)]) == 1
+    captured = capsys.readouterr()
+    assert (
+        "unauthorized agent: @opencode/researcher or @codex/researcher"
+        in captured.err
+    )
+
+
+def test_per_file_existence_allows_different_harness_for_each_file(
+    tmp_path,
+    monkeypatch,
+):
+    message = trailer_message(
+        tmp_path,
+        "Assisted-by: OpenCode:deepseek-flash",
+        "Assisted-by: Codex:gpt-5",
+        "Assisted-Role: build",
+    )
+    root = tmp_path / "repo"
+    write_owners(
+        root,
+        "/src/ @opencode/build\n/docs/ @codex/build\n",
+    )
+    configure(monkeypatch, root, ["src/a.py", "docs/b.md"])
+    assert cli.main([str(message)]) == 0
 
 
 def test_invalid_codeowners_returns_error(tmp_path, monkeypatch, capsys):

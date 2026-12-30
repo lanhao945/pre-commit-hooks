@@ -1,4 +1,4 @@
-"""Command-line entry point for the prepare-commit-msg hook."""
+"""Command-line entry point for the codex-assisted-by hook."""
 
 from __future__ import annotations
 
@@ -8,21 +8,23 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from ..common.agents import primary_harness_name
+from ..common.agents import is_codex_agent
 from ..common.assisted_by import ensure_assisted_by, normalize_model
 from ..common.trailers import TrailerParseError, TrailerUpdateError
 
-_PROGRAM = "add-assisted-by"
+_PROGRAM = "codex-assisted-by"
 _EXIT_OK = 0
 _EXIT_ERROR = 2
+_HARNESS = "Codex"
+_MODEL_ENV = "CODEX_MODEL"
 
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROGRAM,
         description=(
-            "Add or complete an Assisted-by trailer in commit messages when "
-            "the commit is created from a coding-agent environment."
+            "Add or complete the Assisted-by trailer for a Codex agent "
+            "environment."
         ),
     )
     parser.add_argument(
@@ -43,12 +45,11 @@ def main(
 ) -> int:
     args = _build_parser().parse_args(argv)
     agent_env = os.environ if env is None else env
-    harness = primary_harness_name(agent_env)
-    if harness is None:
+    if not is_codex_agent(agent_env):
         return _EXIT_OK
-    model = normalize_model(agent_env.get("AGENT_MODEL", "")) or None
+    model = normalize_model(agent_env.get(_MODEL_ENV, "")) or None
     try:
-        ensure_assisted_by(args.message_file, harness, model)
+        ensure_assisted_by(args.message_file, _HARNESS, model)
     except (TrailerParseError, TrailerUpdateError) as exc:
         _error(str(exc))
         return _EXIT_ERROR
