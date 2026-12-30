@@ -68,9 +68,24 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 
 如果同时使用 `validate-assisted-by --format agent-model`，而当前环境取不到对应的 `OPENCODE_MODEL`/`CODEX_MODEL`，生成的 `Assisted-by: <harness>` 会被 `agent-model` 校验拒绝；此时需要安装对应插件注入 model 变量，或改用 `freeform`。`claude-assisted-by` 生成的 `Assisted-by: Claude Code` 不带 model，使用 `--format agent-model` 时同样需要改用 `freeform`（默认）。
 
+### 格式约定
+
+- trailer 键名写作 `Assisted-by`，沿用 Git 社区 `*-by` 类 trailer 的命名习惯（`Signed-off-by`、`Co-authored-by`、`Reviewed-by` 等，连接词 `by` 小写）。键名匹配大小写不敏感，但本仓库的 hook 统一写入这一写法。
+- 值的形态为 `<harness>` 或 `<harness>:<model>`，例如 `Assisted-by: Codex:deepseek-v4.1-flash`。社区目前没有强制统一的 `Assisted-by` 标准，常见写法是自由文本 `<工具名> [<版本或模型>]`（如 `Assisted-by: Claude Code`、`Assisted-by: ChatGPT`）；`<harness>:<model>` 是本仓库便于机器解析的扩展，本身也是合法的单行自由文本，使用默认的 `freeform` 校验即可与社区写法互通。
+- 多个工具协作时每个工具写一条 `Assisted-by`，按检测顺序追加。
+
 ## opencode-assisted-role、codex-assisted-role 和 claude-assisted-role
 
 在对应的 agent 环境中，分别把 `OPENCODE_ROLE`、`CODEX_ROLE`、`CLAUDE_ROLE` 写入提交信息的 `Assisted-Role` trailer。
+
+### 定义与命名
+
+- `Assisted-Role` 是本仓库自定义的 trailer，不是社区标准。键名采用两个实词都首字母大写的写法；Git 和本仓库解析时键名都大小写不敏感，但 hook 统一写入 `Assisted-Role`。
+- role 表示 agent 会话的职责或权限范围，与 harness 正交：harness 说明“哪个工具/模型”，role 说明“这个会话被允许做什么”。两者组合成 `@harness/role`，对应 `.agents/CODEOWNERS` 的 owner。
+- 建议使用受控词表，规范化写法为小写，使用字母、数字和 `-`、`_`、`/`，例如 `root`、`build`、`review`、`explore`、`team/reviewer`；不要把 role 写成句子、模型名或人名。
+- 写入时按环境变量原值输出（只去掉首尾空白）；比较和校验时按归一化规则处理（转小写、连续空白替换为 `_`），因此 `ROOT`、`root`、`Team Reviewer` 分别等同于 `root`、`root`、`team_reviewer`。建议注入端直接输出规范化后的 token。
+- `root` 表示顶层/主会话（非 subagent），只是 role 词表中的一个普通权限标识，不代表超级权限。使用 `root` 时应在 `.agents/CODEOWNERS` 中明确限定 `@<harness>/root` 的路径范围，或按团队习惯改用 `default`、`main` 等更中性的名称。
+- 同一提交可以存在多条 `Assisted-Role`（例如嵌套 agent），每条 role 独立校验。
 
 ### 行为
 
@@ -133,7 +148,8 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 
 补充约定：
 
-- trailer 键名大小写不敏感；允许多个 `Assisted-by`，但每一个都必须合法。
+- 键名规范写法为 `Assisted-by`（沿用 Git `*-by` 类 trailer 的命名习惯），匹配时大小写不敏感；允许多个 `Assisted-by`，但每一个都必须合法。
+- `freeform` 兼容社区常见的自由文本写法（如 `Assisted-by: Claude Code`、`Assisted-by: ChatGPT`）；`agent-model` 是本仓库的 `<harness>:<model>` 扩展格式。
 - 只认提交信息末尾的 trailer 块；正文中的同名行不算。
 - 不要求 trailer 里的 agent 名与检测到的环境变量一致（嵌套 agent 时可能同时存在多个标记）。
 - `agent-model` 的 model 部分不支持再附加工具列表；需要自由文本时可使用 `freeform`。
@@ -155,7 +171,7 @@ pre-commit install --hook-type prepare-commit-msg --hook-type commit-msg
 ### 身份与归一化
 
 - harness 来自所有 `Assisted-by` trailer：取第一个 `:` 之前的内容；没有 `:` 则取整个值
-- role 来自 `Assisted-Role` trailer
+- role 来自 `Assisted-Role` trailer；role 的含义和建议词表见上文“定义与命名”
 - harness 和 role 在匹配前都做归一化：去掉首尾空白，整体转小写，连续空白替换为 `_`
   - `Claude Code` → `claude_code`
   - `DSH` → `dsh`
