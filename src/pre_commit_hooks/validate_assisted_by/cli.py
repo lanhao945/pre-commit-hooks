@@ -9,13 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..common.agents import DetectedAgent, detect_agents
-from ..common.formats import (
-    DEFAULT_FORMAT,
-    FORMATS,
-    describe_format,
-    example_for,
-    validate_value,
-)
+from ..common.assisted_by import matches_harness
 from ..common.trailers import TrailerParseError, parse_trailers
 
 _PROGRAM = "validate-assisted-by"
@@ -28,18 +22,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=_PROGRAM,
         description=(
-            "Require an Assisted-by trailer in commit messages when the commit "
-            "is created from a coding-agent environment."
-        ),
-    )
-    parser.add_argument(
-        "--format",
-        dest="format_name",
-        choices=FORMATS,
-        default=DEFAULT_FORMAT,
-        help=(
-            "Accepted Assisted-by value format. "
-            f"Default: {DEFAULT_FORMAT}."
+            "Require an Assisted-by trailer for every coding-agent harness "
+            "detected in the current environment."
         ),
     )
     parser.add_argument(
@@ -56,6 +40,26 @@ def _agent_summary(agents: Sequence[DetectedAgent]) -> str:
 
 def _error(message: str) -> None:
     print(f"{_PROGRAM}: {message}", file=sys.stderr)
+
+
+def _report_missing(
+    agents: Sequence[DetectedAgent],
+    missing: Sequence[DetectedAgent],
+    *,
+    had_trailer: bool,
+) -> None:
+    _error(f"coding agent environment detected: {_agent_summary(agents)}")
+    if not had_trailer:
+        _error("commit message has no Assisted-by trailer")
+    else:
+        missing_names = ", ".join(agent.name for agent in missing)
+        _error(
+            "commit message is missing Assisted-by trailer(s) for: "
+            f"{missing_names}"
+        )
+    _error("required Assisted-by trailer(s):")
+    for agent in missing:
+        _error(f"  Assisted-by: {agent.name}")
 
 
 def main(
@@ -76,25 +80,21 @@ def main(
     assisted_by = [
         trailer for trailer in trailers if trailer.token.lower() == "assisted-by"
     ]
-    if not assisted_by:
+    if any(not trailer.value.strip() for trailer in assisted_by):
         _error(f"coding agent environment detected: {_agent_summary(agents)}")
-        _error("commit message has no Assisted-by trailer")
-        _error(f"expected format ({args.format_name}): {describe_format(args.format_name)}")
-        _error(f"add a trailer such as: {example_for(args.format_name)}")
+        _error("invalid Assisted-by trailer(s): value is empty")
         return _EXIT_INVALID
 
-    invalid = [
-        (trailer.value, reason)
-        for trailer in assisted_by
-        if (reason := validate_value(trailer.value, args.format_name)) is not None
+    missing = [
+        agent
+        for agent in agents
+        if not any(
+            matches_harness(trailer.value, agent.name)
+            for trailer in assisted_by
+        )
     ]
-    if invalid:
-        _error(f"coding agent environment detected: {_agent_summary(agents)}")
-        _error(f"invalid Assisted-by trailer(s) for format '{args.format_name}':")
-        for value, reason in invalid:
-            print(f"  - {value!r}: {reason}", file=sys.stderr)
-        _error(f"expected format ({args.format_name}): {describe_format(args.format_name)}")
-        _error(f"example: {example_for(args.format_name)}")
+    if missing:
+        _report_missing(agents, missing, had_trailer=bool(assisted_by))
         return _EXIT_INVALID
 
     return _EXIT_OK

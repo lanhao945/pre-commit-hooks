@@ -23,10 +23,16 @@ def clean_env() -> dict[str, str]:
     env = os.environ.copy()
     for marker in MARKERS:
         env.pop(marker.variable, None)
-    env.pop("AGENT_MODEL", None)
-    env.pop("OPENCODE_AGENT", None)
-    env.pop("OPENCODE_ROLE", None)
-    env.pop("CODEX_ROLE", None)
+    for name in (
+        "AGENT_MODEL",
+        "OPENCODE_MODEL",
+        "CODEX_MODEL",
+        "CLAUDE_MODEL",
+        "OPENCODE_ROLE",
+        "CODEX_ROLE",
+        "CLAUDE_ROLE",
+    ):
+        env.pop(name, None)
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(SRC_DIR), env.get("PYTHONPATH", "")) if part
     )
@@ -46,22 +52,31 @@ def run_git(repo, *args, env, check=True):
     )
 
 
-def init_repo(tmp_path, modules=("pre_commit_hooks.codex_assisted_role",)):
+def init_repo(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
     env = clean_env()
     run_git(repo, "init", "-q", "-b", "main", env=env)
     run_git(repo, "config", "user.name", "Test User", env=env)
     run_git(repo, "config", "user.email", "test@example.com", env=env)
-    lines = ["#!/bin/sh"]
-    for module in modules:
-        lines.append(
-            f"{shlex.quote(sys.executable)} -m {module} \"$1\" || exit $?"
-        )
     hook = repo / ".git" / "hooks" / "prepare-commit-msg"
-    hook.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"exec {shlex.quote(sys.executable)} -m pre_commit_hooks.add_assisted_by \"$1\"\n",
+        encoding="utf-8",
+    )
     hook.chmod(0o755)
     return repo, env
+
+
+def install_commit_msg_hook(repo):
+    hook = repo / ".git" / "hooks" / "commit-msg"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"exec {shlex.quote(sys.executable)} -m pre_commit_hooks.validate_assisted_by \"$1\"\n",
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
 
 
 def make_change(repo, name="a.txt", content="a\n"):
@@ -77,87 +92,89 @@ def head_message(repo, env):
     return run_git(repo, "log", "-1", "--format=%B", env=env).stdout.strip()
 
 
-def test_commit_message_gets_assisted_role(tmp_path):
+def test_commit_message_gets_harness_only_for_single_harness(tmp_path):
     repo, env = init_repo(tmp_path)
-    make_change(repo)
-    agent_env = {**env, "CODEX_CI": "1", "CODEX_ROLE": "researcher"}
-    result = commit(repo, agent_env, "-m", "feat: add a")
-    assert result.returncode == 0, result.stderr
-    assert head_message(repo, env) == "feat: add a\n\nAssisted-Role: researcher"
-
-
-def test_existing_different_trailer_argument_is_preserved(tmp_path):
-    repo, env = init_repo(tmp_path)
-    make_change(repo)
-    agent_env = {**env, "CODEX_CI": "1", "CODEX_ROLE": "researcher"}
-    result = commit(
-        repo,
-        agent_env,
-        "-m",
-        "feat: add a",
-        "--trailer",
-        "Assisted-Role: reviewer",
-    )
-    assert result.returncode == 0, result.stderr
-    message = head_message(repo, env)
-    assert message.count("Assisted-Role:") == 2
-    assert "Assisted-Role: reviewer" in message
-    assert "Assisted-Role: researcher" in message
-
-
-def test_existing_same_trailer_argument_is_deduplicated(tmp_path):
-    repo, env = init_repo(tmp_path)
-    make_change(repo)
-    agent_env = {**env, "CODEX_CI": "1", "CODEX_ROLE": "researcher"}
-    result = commit(
-        repo,
-        agent_env,
-        "-m",
-        "feat: add a",
-        "--trailer",
-        "Assisted-Role: researcher",
-    )
-    assert result.returncode == 0, result.stderr
-    message = head_message(repo, env)
-    assert message.count("Assisted-Role:") == 1
-    assert message.endswith("Assisted-Role: researcher")
-
-
-def test_no_codex_role_environment_is_skipped(tmp_path):
-    repo, env = init_repo(tmp_path)
-    make_change(repo)
-    result = commit(repo, {**env, "CODEX_CI": "1"}, "-m", "feat: add a")
-    assert result.returncode == 0, result.stderr
-    assert head_message(repo, env) == "feat: add a"
-
-
-def test_non_codex_environment_is_skipped(tmp_path):
-    repo, env = init_repo(tmp_path)
-    make_change(repo)
-    result = commit(repo, {**env, "CODEX_ROLE": "researcher"}, "-m", "feat: add a")
-    assert result.returncode == 0, result.stderr
-    assert head_message(repo, env) == "feat: add a"
-
-
-def test_opencode_and_codex_role_hooks_coexist(tmp_path):
-    repo, env = init_repo(
-        tmp_path,
-        modules=(
-            "pre_commit_hooks.opencode_assisted_role",
-            "pre_commit_hooks.codex_assisted_role",
-        ),
-    )
     make_change(repo)
     agent_env = {
         **env,
-        "OPENCODE": "1",
-        "OPENCODE_ROLE": "build",
         "CODEX_CI": "1",
-        "CODEX_ROLE": "researcher",
+        "CODEX_MODEL": "gpt-5",
+        "AGENT_MODEL": "generic-model",
     }
     result = commit(repo, agent_env, "-m", "feat: add a")
     assert result.returncode == 0, result.stderr
+    assert head_message(repo, env) == "feat: add a\n\nAssisted-by: Codex"
+
+
+def test_commit_message_gets_multiple_harnesses_in_order(tmp_path):
+    repo, env = init_repo(tmp_path)
+    make_change(repo)
+    agent_env = {
+        **env,
+        "CLAUDECODE": "1",
+        "OPENCODE": "1",
+        "OPENCODE_MODEL": "opencode-model",
+        "CODEX_CI": "1",
+        "CODEX_MODEL": "codex-model",
+        "DSH_SHELL": "1",
+    }
+    result = commit(repo, agent_env, "-m", "feat: add a")
+    assert result.returncode == 0, result.stderr
+    assert head_message(repo, env) == (
+        "feat: add a\n\n"
+        "Assisted-by: Claude Code\n"
+        "Assisted-by: OpenCode\n"
+        "Assisted-by: Codex\n"
+        "Assisted-by: DSH"
+    )
+
+
+def test_existing_trailer_argument_is_not_duplicated(tmp_path):
+    repo, env = init_repo(tmp_path)
+    make_change(repo)
+    result = commit(
+        repo,
+        {**env, "OPENCODE": "1", "CODEX_CI": "1"},
+        "-m",
+        "feat: add a",
+        "--trailer",
+        "Assisted-by: Codex:gpt-5",
+    )
+    assert result.returncode == 0, result.stderr
     message = head_message(repo, env)
-    assert message.count("Assisted-Role:") == 2
-    assert "Assisted-Role: build" in message
-    assert "Assisted-Role: researcher" in message
+    assert message.count("Assisted-by: Codex") == 1
+    assert "Assisted-by: Codex:gpt-5" in message
+    assert "Assisted-by: OpenCode" in message
+
+
+def test_human_commit_is_unchanged(tmp_path):
+    repo, env = init_repo(tmp_path)
+    make_change(repo)
+    result = commit(repo, env, "-m", "feat: add a")
+    assert result.returncode == 0, result.stderr
+    assert head_message(repo, env) == "feat: add a"
+
+
+def test_add_and_validate_hooks_work_together_in_nested_environment(tmp_path):
+    repo, env = init_repo(tmp_path)
+    install_commit_msg_hook(repo)
+    make_change(repo)
+    agent_env = {
+        **env,
+        "CLAUDECODE": "1",
+        "OPENCODE": "1",
+        "CODEX_CI": "1",
+        "DSH_SHELL": "1",
+        "OPENCODE_MODEL": "opencode-model",
+        "CODEX_MODEL": "codex-model",
+        "AGENT_MODEL": "generic-model",
+    }
+    result = commit(repo, agent_env, "-m", "feat: nested agents")
+    assert result.returncode == 0, result.stderr
+    assert head_message(repo, env) == (
+        "feat: nested agents\n\n"
+        "Assisted-by: Claude Code\n"
+        "Assisted-by: OpenCode\n"
+        "Assisted-by: Codex\n"
+        "Assisted-by: DSH"
+    )

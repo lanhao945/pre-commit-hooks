@@ -1,48 +1,12 @@
-- id: opencode-assisted-by
-  name: add Assisted-by trailer for OpenCode agents
-  entry: opencode-assisted-by
-  language: python
-  stages: [prepare-commit-msg]
-  pass_filenames: true
-- id: codex-assisted-by
-  name: add Assisted-by trailer for Codex agents
-  entry: codex-assisted-by
-  language: python
-  stages: [prepare-commit-msg]
-  pass_filenames: true
-- id: claude-assisted-by
-  name: add Assisted-by trailer for Claude Code agents
-  entry: claude-assisted-by
-  language: python
-  stages: [prepare-commit-msg]
-  pass_filenames: true
-- id: opencode-assisted-role
-  name: add Assisted-Role trailer for OpenCode agents
-  entry: opencode-assisted-role
-  language: python
-  stages: [prepare-commit-msg]
-  pass_filenames: true
-- id: codex-assisted-role
-  name: add Assisted-Role trailer for Codex agents
-  entry: codex-assisted-role
-  language: python
-  stages: [prepare-commit-msg]
-  pass_filenames: true
-- id: claude-assisted-role
-  name: add Assisted-Role trailer for Claude Code agents
-  entry: claude-assisted-role
+- id: add-assisted-by
+  name: add Assisted-by trailers for coding-agent harnesses
+  entry: add-assisted-by
   language: python
   stages: [prepare-commit-msg]
   pass_filenames: true
 - id: validate-assisted-by
-  name: validate Assisted-by trailer
+  name: validate Assisted-by trailers for coding-agent harnesses
   entry: validate-assisted-by
-  language: python
-  stages: [commit-msg]
-  pass_filenames: true
-- id: validate-assisted-role-owners
-  name: validate Assisted-Role file ownership
-  entry: validate-assisted-role-owners
   language: python
   stages: [commit-msg]
   pass_filenames: true

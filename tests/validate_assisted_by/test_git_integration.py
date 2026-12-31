@@ -53,7 +53,8 @@ def init_repo(tmp_path, extra_hook_args=()):
     extra = " ".join(shlex.quote(arg) for arg in extra_hook_args)
     hook.write_text(
         "#!/bin/sh\n"
-        f"exec {shlex.quote(sys.executable)} -m pre_commit_hooks.validate_assisted_by {extra} \"$1\"\n",
+        f"exec {shlex.quote(sys.executable)} "
+        f"-m pre_commit_hooks.validate_assisted_by {extra} \"$1\"\n",
         encoding="utf-8",
     )
     hook.chmod(0o755)
@@ -69,7 +70,7 @@ def head(repo, env):
     return run_git(repo, "rev-parse", "--verify", "HEAD", env=env, check=False)
 
 
-def test_commit_requires_trailer_under_agent_environment(tmp_path):
+def test_commit_requires_matching_trailer_under_agent_environment(tmp_path):
     repo, env = init_repo(tmp_path)
     (repo / "a.txt").write_text("a\n", encoding="utf-8")
     agent_env = {**env, "CLAUDECODE": "1"}
@@ -77,6 +78,7 @@ def test_commit_requires_trailer_under_agent_environment(tmp_path):
     failed = commit(repo, agent_env, "feat: add a")
     assert failed.returncode != 0
     assert "has no Assisted-by trailer" in failed.stderr
+    assert "Assisted-by: Claude Code" in failed.stderr
     assert head(repo, env).returncode != 0
 
     passed = commit(
@@ -95,19 +97,43 @@ def test_human_commit_does_not_require_trailer(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
-def test_agent_model_format_is_passed_to_the_hook(tmp_path):
-    repo, env = init_repo(tmp_path, ("--format", "agent-model"))
-    agent_env = {**env, "OPENCODE": "1"}
-
+def test_commit_trailer_argument_can_satisfy_validator(tmp_path):
+    repo, env = init_repo(tmp_path)
     (repo / "a.txt").write_text("a\n", encoding="utf-8")
-    failed = commit(repo, agent_env, "feat: add a\n\nAssisted-by: Claude Code\n")
-    assert failed.returncode != 0
+    result = commit(
+        repo,
+        {**env, "CODEX_CI": "1"},
+        "feat: add a",
+        "--trailer",
+        "Assisted-by: Codex",
+    )
+    assert result.returncode == 0, result.stderr
 
-    (repo / "a.txt").write_text("b\n", encoding="utf-8")
+
+def test_nested_agents_require_complete_assisted_by_chain(tmp_path):
+    repo, env = init_repo(tmp_path)
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    agent_env = {
+        **env,
+        "CLAUDECODE": "1",
+        "OPENCODE": "1",
+        "CODEX_CI": "1",
+    }
+
+    failed = commit(
+        repo,
+        agent_env,
+        "feat: add a\n\nAssisted-by: Claude Code\nAssisted-by: Codex\n",
+    )
+    assert failed.returncode != 0
+    assert "OpenCode" in failed.stderr
+    assert "Assisted-by: OpenCode" in failed.stderr
+
     passed = commit(
         repo,
         agent_env,
-        "feat: add b\n\nAssisted-by: Claude Code:claude-sonnet-4-6\n",
+        "feat: add a\n\nAssisted-by: Claude Code\n"
+        "Assisted-by: OpenCode\nAssisted-by: Codex\n",
     )
     assert passed.returncode == 0, passed.stderr
 

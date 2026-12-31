@@ -48,9 +48,10 @@ class DetectedAgent:
         return f"{self.name} ({', '.join(self.markers)})"
 
 
-# Only runtime-injected child-process markers belong here. Variables that
-# prove installation, configuration, API credentials, or CI usage do not
-# identify an agent-controlled shell and must not be used.
+# Only native runtime-injected child-process markers belong here. Variables
+# that merely prove installation, configuration, API credentials, or generic
+# CI usage do not identify an agent-controlled shell, and self-maintained
+# plugins must not add markers here.
 MARKERS: tuple[Marker, ...] = (
     # Claude Code
     Marker("Claude Code", "CLAUDE_CODE_CHILD_SESSION", MatchKind.TRUTHY),
@@ -91,7 +92,7 @@ MARKERS: tuple[Marker, ...] = (
 
 
 def detect_agents(env: Mapping[str, str]) -> list[DetectedAgent]:
-    """Return every agent whose runtime marker is present, in registry order."""
+    """Return every agent whose native runtime marker is present."""
     markers_by_agent: dict[str, list[str]] = {}
     for marker in MARKERS:
         if marker.matches(env):
@@ -100,18 +101,3 @@ def detect_agents(env: Mapping[str, str]) -> list[DetectedAgent]:
         DetectedAgent(name, tuple(variables))
         for name, variables in markers_by_agent.items()
     ]
-
-
-def is_claude_agent(env: Mapping[str, str]) -> bool:
-    """Return whether any Claude Code runtime marker is present."""
-    return any(agent.name == "Claude Code" for agent in detect_agents(env))
-
-
-def is_opencode_agent(env: Mapping[str, str]) -> bool:
-    """Return whether any OpenCode runtime marker is present."""
-    return any(agent.name == "OpenCode" for agent in detect_agents(env))
-
-
-def is_codex_agent(env: Mapping[str, str]) -> bool:
-    """Return whether any Codex runtime marker is present."""
-    return any(agent.name == "Codex" for agent in detect_agents(env))

@@ -2,12 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from pre_commit_hooks.common.agents import (
-    detect_agents,
-    is_claude_agent,
-    is_codex_agent,
-    is_opencode_agent,
-)
+from pre_commit_hooks.common.agents import MARKERS, detect_agents
 
 
 @pytest.mark.parametrize(
@@ -37,7 +32,7 @@ from pre_commit_hooks.common.agents import (
         ({"DSH_SHELL": "1"}, "DSH"),
     ],
 )
-def test_markers_are_detected(env, agent):
+def test_native_markers_are_detected(env, agent):
     detected = detect_agents(env)
     assert [item.name for item in detected] == [agent]
 
@@ -55,9 +50,15 @@ def test_markers_are_detected(env, agent):
         {"CURSOR_AGENT": "   "},
         {"OPENCLAW_SHELL": "tui-local"},
         {"DSH_SHELL": "0"},
+        {"AGENT_MODEL": "gpt-5"},
+        {"OPENCODE_MODEL": "deepseek-flash"},
+        {"CODEX_MODEL": "gpt-5"},
+        {"OPENCODE_ROLE": "build"},
+        {"CODEX_ROLE": "reviewer"},
+        {"CLAUDE_ROLE": "reviewer"},
     ],
 )
-def test_non_markers_are_not_detected(env):
+def test_non_markers_and_plugin_variables_are_not_detected(env):
     assert detect_agents(env) == []
 
 
@@ -67,13 +68,31 @@ def test_true_values_are_case_insensitive():
     ]
 
 
-def test_all_detected_agents_are_reported_in_registry_order():
+def test_multiple_markers_for_one_harness_are_collapsed():
     detected = detect_agents(
         {
             "OPENCODE": "1",
-            "CLAUDECODE": "1",
-            "CODEX_CI": "1",
+            "OPENCODE_SESSION_ID": "session-1",
+            "OPENCODE_PID": "123",
+            "AI_AGENT": "opencode",
+        }
+    )
+    assert [item.name for item in detected] == ["OpenCode"]
+    assert detected[0].markers == (
+        "OPENCODE",
+        "OPENCODE_SESSION_ID",
+        "OPENCODE_PID",
+        "AI_AGENT",
+    )
+
+
+def test_all_detected_harnesses_are_reported_in_registry_order():
+    detected = detect_agents(
+        {
             "DSH_SHELL": "1",
+            "CODEX_CI": "1",
+            "OPENCODE": "1",
+            "CLAUDECODE": "1",
         }
     )
     assert [item.name for item in detected] == [
@@ -85,56 +104,14 @@ def test_all_detected_agents_are_reported_in_registry_order():
     assert detected[0].markers == ("CLAUDECODE",)
 
 
-@pytest.mark.parametrize(
-    "env",
-    [
-        {"CLAUDE_CODE_CHILD_SESSION": "1"},
-        {"CLAUDECODE": "1"},
-    ],
-)
-def test_is_claude_agent_accepts_claude_markers(env):
-    assert is_claude_agent(env)
-
-
-def test_is_claude_agent_rejects_other_environments():
-    assert not is_claude_agent({})
-    assert not is_claude_agent({"CODEX_CI": "1"})
-    assert not is_claude_agent({"OPENCODE": "1"})
-    assert not is_claude_agent({"CLAUDECODE": "0"})
-
-
-@pytest.mark.parametrize(
-    "env",
-    [
-        {"OPENCODE": "1"},
-        {"OPENCODE_SESSION_ID": "session-1"},
-        {"OPENCODE_PID": "123"},
-        {"AI_AGENT": "opencode"},
-    ],
-)
-def test_is_opencode_agent_accepts_opencode_markers(env):
-    assert is_opencode_agent(env)
-
-
-def test_is_opencode_agent_rejects_other_environments():
-    assert not is_opencode_agent({})
-    assert not is_opencode_agent({"CODEX_CI": "1"})
-    assert not is_opencode_agent({"AI_AGENT": "not-opencode"})
-
-
-@pytest.mark.parametrize(
-    "env",
-    [
-        {"CODEX_THREAD_ID": "thread-1"},
-        {"CODEX_SESSION_ID": "session-1"},
-        {"CODEX_CI": "1"},
-    ],
-)
-def test_is_codex_agent_accepts_codex_markers(env):
-    assert is_codex_agent(env)
-
-
-def test_is_codex_agent_rejects_other_environments():
-    assert not is_codex_agent({})
-    assert not is_codex_agent({"OPENCODE": "1"})
-    assert not is_codex_agent({"CODEX_CI": "false"})
+def test_marker_registry_has_no_model_or_role_variables():
+    plugin_variables = {
+        "AGENT_MODEL",
+        "OPENCODE_MODEL",
+        "CODEX_MODEL",
+        "CLAUDE_MODEL",
+        "OPENCODE_ROLE",
+        "CODEX_ROLE",
+        "CLAUDE_ROLE",
+    }
+    assert {marker.variable for marker in MARKERS}.isdisjoint(plugin_variables)
